@@ -1,57 +1,32 @@
 ---
 name: recovery-strategy
-description: Apply the recovery decision matrix to a normalized recovery cohort and produce per-record action recommendations (human_outreach, email_with_discount, email_reminder, email_sequence, accept). Run after the cohort is built. Pure rule evaluation — deterministic, zero LLM tokens, re-runnable whenever the YAML changes.
+description: "Internal step of recovery-agent: applies the decision matrix in config/recovery-matrix.yaml to the recovery cohort and adds one recovery action per lead or cart. Runs on recovery-cohort-builder output; no Zoho calls."
+user-invocable: false
 ---
 
 # Recovery Strategy
 
-Applies `config/recovery-matrix.yaml` to the normalized cohort from `recovery-cohort-builder`. Evaluates the `lost_opportunity_matrix` for lost-opportunity records and the `abandoned_cart_matrix` for abandoned-cart records. No API calls — pure YAML rule evaluation.
-
-## Output: `recommendation` object appended per row
+Buckets `lost_value` into `value_tiers` and `days_since_event` into `recency_tiers`, then walks `lost_opportunity_matrix` or `abandoned_cart_matrix` (by `source`) top to bottom; the first match wins and `match: {}` is the catch-all. No Zoho calls. Adds per row:
 
 ```json
-{
-  "action": "email_with_discount",
-  "params": { "discount_percent": 20, "coupon_duration_months": 3, "expiry_hours": 48 },
-  "rationale": "High-value lead cooling off — 20% welcome-back discount with a 48-hour urgency window",
-  "rule_index": 1,
-  "value_tier": "high",
-  "recency_tier": "recent"
-}
+{"recommendation": {"action": "email_with_discount", "params": {"discount_percent": 20, "coupon_duration_months": 3, "expiry_hours": 48}, "rationale": "...", "rule_index": 1, "value_tier": "high", "recency_tier": "recent"}}
 ```
 
-Supported actions: `human_outreach`, `email_with_discount`, `email_reminder`, `email_sequence`, `accept`.
+Actions: `human_outreach`, `email_with_discount`, `email_reminder`, `email_sequence`, `accept`.
 
-## Workflow
-
-**1. Run the matrix script:**
+## Run
 
 ```bash
-python <skill-path>/scripts/apply_recovery_matrix.py \
-    --cohort    <workspace>/recovery-runs/<DATE>/cohort-raw.json \
-    --matrix    <workspace>/config/recovery-matrix.yaml \
-    --output    <workspace>/recovery-runs/<DATE>/cohort-recommendations.json
+python <skills-path>/recovery-strategy/scripts/apply_recovery_matrix.py \
+    --cohort <workspace>/recovery-runs/<DATE>/cohort-raw.json \
+    --matrix <workspace>/config/recovery-matrix.yaml \
+    --output <workspace>/recovery-runs/<DATE>/cohort-recommendations.json
 ```
 
-Script logic: buckets `lost_value` into value tiers and `days_since_event` into recency tiers from the YAML, then walks the appropriate matrix (lost_opportunity or abandoned_cart) top-to-bottom — first matching rule wins. An empty `match: {}` is a catch-all; every matrix ends with one.
+## Checks
 
-**2. Inspect the summary output for:**
+- Exit code 2 / any `rule_index: -1` → the matrix lacks a catch-all; stop and tell the user.
+- `value_tier` or `recency_tier` `null` → normalization problem upstream.
+- Missing `lost_value` → `0` (`low`); missing `days_since_event` → `recent`. The script warns on mixed currencies.
 
-- Spike in `human_outreach` with `priority: urgent` → correct and expected for fresh high-value records.
-- Any `rule_index: -1` rows → no catch-all in the YAML; stop and alert the user to fix the matrix.
-- Records where `value_tier` or `recency_tier` is `null` → upstream normalization issue; review the cohort.
-
-**3. Show the user** an action-count summary and a top-10 preview table sorted by `lost_value` DESC:
-
-| # | Source | Customer | Plan | Lost Value | Days Since | Action | Rationale |
-|---|--------|----------|------|-----------|------------|--------|-----------|
-
-Confirm the output path before proceeding to the report.
-
-## Edge cases
-
-- **Missing `lost_value`** → script defaults to `0`, buckets as `low`; catch-all handles it.
-- **Missing `days_since_event`** → script defaults to `recency: recent` (conservative middle bucket).
-- **Unknown action name in YAML** → passed through unchanged; orchestrator surfaces it.
-- **No catch-all rule** → script emits `rule_index: -1`; flag and stop — matrix must be fixed.
-- **Mixed currencies** → script ignores currency when bucketing; flag if multiple currencies detected.
+Return action counts and the output path.

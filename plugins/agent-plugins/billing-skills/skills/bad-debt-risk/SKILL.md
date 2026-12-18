@@ -1,75 +1,74 @@
 ---
 name: bad-debt-risk
-description: >
-  Identify overdue invoices most likely heading toward write-off, while a save is
-  still possible. Use when the user asks about bad debt, write-off risk, invoices
-  unlikely to be recovered, or wants to see which AR is at risk of becoming bad debt.
-  Do NOT use for general overdue lists or collections prioritisation.
-when_to_use: >
-  Trigger on: "bad debt risk", "write-off risk", "which invoices won't get paid",
-  "at-risk receivables", "invoices heading to write-off", "bad debt prevention",
-  "which AR is unrecoverable".
+description: >-
+  Overdue invoices heading for write-off while a save is still possible, with a save
+  action each. Use for "bad debt risk", "write-off risk", "which invoices won't get
+  paid". Not for who to chase or the overdue list (use collections-agent).
 ---
 
 # Bad Debt Risk
 
-Surface invoices at high risk of write-off while a save is still possible.
+Read-only and propose-only: never create credit notes, write off invoices or contact customers.
+
+## Tools
+
+| Tool | Read/Write | Step |
+|---|---|---|
+| `ZohoBilling_List_all_Organizations` | Read | Setup |
+| `ZohoBilling_Get_AR_Aging_Details_Report` | Read | Fetch 1 |
+| `ZohoBilling_Get_Payment_Failures_Report` | Read | Fetch 2 |
+| `ZohoBilling_Get_Bad_Debt_Report` | Read | Fetch 3 |
+
+## Calling Zoho Billing
+
+Tools are named `ZohoBilling_<Name>`; each JSON below is that tool's `arguments`.
+
+- If `ZohoMCP_executeTool` is available (Zoho Billing connector), call it with `{"body": {"service_name": "ZohoBilling", "tool_name": "<tool>", "arguments": <JSON>}}`.
+- Otherwise call the tool by name (custom Zoho MCP server; the client may add a prefix such as `mcp__<server>__`) with the same JSON.
+- If neither works for a tool in the Tools table, stop and name the missing tools. Never substitute another tool.
+- Load deferred tools with one ToolSearch call. Skip discovery (`ZohoMCP_listTools`, `ZohoMCP_getSchema`) except to fetch one tool's schema after a call is rejected for its arguments.
 
 ## Setup
 
-Resolve org ID via `ZohoBilling_List_all_Organizations`.
+**Organization:** call `ZohoBilling_List_all_Organizations` (no arguments) unless the user gave an id; use the named org, else `is_default_org: true`; state its name and `mode` (test/live) in one line. `<org>` below is its `organization_id`.
 
-## Fetch (run in parallel)
+## Fetch (in parallel)
 
-| # | Tool | Purpose |
-|---|------|---------|
-| 1 | `ZohoBilling_Get_Bad_Debt_Report` | Already written-off amounts |
-| 2 | `ZohoBilling_Get_AR_Aging_Details_Report` | All overdue invoices with age |
-| 3 | `ZohoBilling_Get_Payment_Failures_Report` | Payment failure history |
-| 4 | `ZohoBilling_Get_Subscriptions_Dunning_Report` | Active dunning state |
-
-## Risk scoring
-
-For each overdue invoice compute a **write-off risk score** (higher = more at risk):
-
+1. `ZohoBilling_Get_AR_Aging_Details_Report`, every open invoice by age:
+```json
+{"query_params": {"organization_id": "<org>", "aging_by": "invoiceduedate", "interval_type": "days", "interval_range": 30, "number_of_columns": 4, "group_by": "none", "entity_list": "invoice", "is_new_flow": false, "filter_by": "InvoiceDueDate.CustomDate", "from_date": "<today minus 10 years plus 1 day>", "to_date": "<today>", "sort_column": "balance", "sort_order": "D", "page": 1, "per_page": 200, "response_option": 1}}
 ```
-  + 90+ days overdue                              → +40
-  + 61–90 days overdue                            → +20
-  + 2+ previous payment failures for this customer → +20
-  + Currently in dunning and retries exhausted    → +20
-  + No payment in last 120 days                   → +15
-  − Partial payment received recently             → −15
-  − Customer has other active paid subscriptions  → −10
+   Keep `is_new_flow: false` (else ages count from invoice date) and `response_option: 1` (3 fails). Buckets in `invoiceaging.group_list[0].group_list[]` (`interval`: `days_61-90`, `days_above-90`, …), invoices in each bucket's `group_list[]`: `transaction_number`, `customer_id`, `customer_name`, `amount`, `balance`, `currency_code`, `age` (days overdue). Use only the `days_61-90` and `days_above-90` buckets, plus `days_31-60` invoices of customers with payment failures. Paginate while `has_more_page`.
+2. `ZohoBilling_Get_Payment_Failures_Report`, last 90 days (`payments[]`; count failures per customer):
+```json
+{"query_params": {"organization_id": "<org>", "from_date": "<today-90d>", "to_date": "<today>", "page": 1, "per_page": 200}}
+```
+3. `ZohoBilling_Get_Bad_Debt_Report`, written off this year (totals only; read `page_context.sum_columns.writeoff_bcyamount` and `page_context.total`):
+```json
+{"query_params": {"organization_id": "<org>", "filter_by": "WriteOffDate.ThisYear", "page": 1, "per_page": 25, "response_option": 3}}
 ```
 
-Surface invoices with risk score ≥ 40 as **at-risk**.
+## Risk score (higher = closer to write-off)
+
+| Signal | Points |
+|---|---|
+| 90+ days overdue | +40 |
+| 61–90 days overdue | +20 |
+| 2+ payment failures for the customer in 90 days | +20 |
+| 1 payment failure | +10 |
+| Partly paid (`balance` < `amount`) | −15 |
+
+Show invoices scoring ≥ 40 (High ≥ 50, else Medium). Save window ≈ 90 − `age` days (≤ 0: "Closing").
 
 ## Output
 
 ```
-Bad Debt Risk — [date]
-Already written off (YTD): $XX,XXX
-At-risk receivables: $XXX,XXX across N invoices
-────────────────────────────────────────────────────────────────────
- #  Customer              Invoice     Amount    Days   Risk    Save window
-────────────────────────────────────────────────────────────────────────
- 1  Dead Deal Corp        INV-10011   $18,200   97d    🔴 High   Closing
- 2  Struggling Inc        INV-10034   $9,400    78d    🟠 Med    2–3 weeks
- 3  Late Payer Ltd        INV-10067   $4,100    65d    🟠 Med    4–5 weeks
-────────────────────────────────────────────────────────────────────────
-
-RECOMMENDED SAVE ACTIONS (propose-only):
-  🔴 High risk: partial credit-note settlement or payment plan offer
-  🟠 Medium risk: payment plan or restructure invoice due date
+Bad Debt Risk — <org> · <date>
+Written off this year: <currency> <amount> (<n> invoices)
+At risk: <currency> <sum> across <N> invoices
+ # | Customer | Invoice | Balance | Days | Risk | Save window
 ```
+Save actions (propose-only): High → payment plan or partial-settlement offer, call the customer; Medium → payment plan or new due date. To send reminders, hand over to collections-agent ("Who should I chase today?").
 
-## Constraints
-
-- Only surface invoices with risk score ≥ 40
-- "Save window" is an estimate: (90 − days_overdue) days remaining before typical write-off
-- Propose-only: no credit notes created, no write-offs applied
-
-## Edge cases
-
-- Zero at-risk invoices: "No invoices at high write-off risk 🟢"
-- Bad debt report shows prior write-offs: always include YTD bad debt figure as context
+- Never add amounts in different currencies; group by `currency_code` if mixed.
+- None at risk: "No invoices at high write-off risk."

@@ -1,39 +1,28 @@
 ---
 name: cancel-reason-classifier
-description: Classify free-text cancel reasons into canonical buckets (price, feature_gap, temporary, quality, business_end, duplicate_account, unknown) using the YAML taxonomy. Run after cohort is built, before the strategy engine.
+description: "Internal step of retention-agent: buckets each cohort row's cancel reason (price, feature_gap, temporary, quality, business_end, duplicate_account, unknown) with the taxonomy in config/retention-matrix.yaml. Runs on churn-cohort-builder output; no Zoho calls."
+user-invocable: false
 ---
 
 # Cancel Reason Classifier
 
-Turns `cancel_reason_raw` into a canonical `cancel_reason_bucket` via keyword matching against `config/retention-matrix.yaml` (`reason_taxonomy` key). Deterministic, zero LLM tokens, re-runnable.
+Adds `cancel_reason_bucket` and `cancel_reason_match` (keyword hit; `null` for unknown) to each row, using `reason_taxonomy` in `config/retention-matrix.yaml`. Lower-cased keyword match, first bucket wins. No Zoho calls.
 
-## Output fields added per row
+## Run (per non-empty cohort)
 
-| Field | Description |
-|---|---|
-| `cancel_reason_bucket` | Canonical bucket from YAML taxonomy |
-| `cancel_reason_match` | Keyword that triggered the match; `null` for unknown |
-
-Writes `cohort-<type>-classified.json` next to the input file.
-
-## Workflow
-
-**1. Run the classifier script:**
 ```bash
-python <skill-path>/scripts/classify_reason.py \
-    --cohort <workspace>/retention-runs/<DATE>/cohort-<type>.json \
-    --matrix <workspace>/config/retention-matrix.yaml \
-    --output <workspace>/retention-runs/<DATE>/cohort-<type>-classified.json
+python <skills-path>/cancel-reason-classifier/scripts/classify_reason.py \
+    --cohort  <workspace>/retention-runs/<DATE>/cohort-<TYPE>.json \
+    --matrix  <workspace>/config/retention-matrix.yaml \
+    --output  <workspace>/retention-runs/<DATE>/cohort-<TYPE>-classified.json
 ```
-Script logic: lowercases `cancel_reason_raw`, walks YAML buckets top-to-bottom, first keyword match wins. Prints per-bucket counts + up to 10 unknown examples to stdout.
 
-**2. Handle unknowns:**
-- ≤5% unknown → acceptable; leave as `unknown` (strategy engine has fallback rules).
-- >10% unknown → prefer **Option A**: add keywords to the YAML taxonomy and re-run (every future run benefits). Use **Option B** (inline LLM classification) only if reasons are too varied for keywords — set `cancel_reason_match: "llm_fallback"` for audit.
+Prints per-bucket counts and up to 10 unknown examples.
 
-**3. Report** per-bucket counts to user and confirm output path.
+## Unknowns
 
-## Edge cases
-- **Missing `cancel_reason_raw`** → treat as `unknown`.
-- **Non-English reasons** → keyword match will fail; recommend adding localized keywords to YAML.
-- **Empty cohort** → exit cleanly with a one-line note.
+- ≤10% unknown: continue; the matrix has fallback rules.
+- >10%: propose keywords to add to `reason_taxonomy` and re-run. Only if reasons are too varied for keywords, classify inline and set `cancel_reason_match: "llm_fallback"`.
+- Missing or non-English reasons end up `unknown`; suggest localized keywords.
+
+Return per-bucket counts and the output path.

@@ -1,71 +1,71 @@
 ---
 name: catalog-browser
-description: >
-  Show the full product catalog: all products, their plans with pricing and billing
-  frequency, addons, and one-time items. Use when the user asks what plans are available,
-  wants to see the product catalog, pricing, or available addons and items.
-  Do NOT use for subscription status, customer-specific data, or coupon lookup.
-when_to_use: >
-  Trigger on: "what plans do we have", "show me the catalog", "what products",
-  "pricing options", "available plans", "what addons", "product catalog",
-  "plan list", "catalog", "what can I sell".
+description: >-
+  Products, plans (price, interval, trial), add-ons and items, optionally for one
+  product. Use for "what plans do we have", "show the catalog", "pricing". Not for one
+  subscription's plan (use subscription-lookup) or setting up a catalog (use
+  onboarding-agent).
 argument-hint: "[product name to filter — optional]"
 ---
 
 # Catalog Browser
 
-Show the full pricing catalog: products → plans → addons → items.
+## Tools
+
+| Tool | Read/Write | Step |
+|---|---|---|
+| `ZohoBilling_List_all_Organizations` | Read | Setup |
+| `ZohoBilling_List_all_Products` | Read | Fetch 1 |
+| `ZohoBilling_List_all_Plans` | Read | Fetch 2 |
+| `ZohoBilling_List_all_Addons` | Read | Fetch 3 |
+| `ZohoBilling_List_all_Items` | Read | Fetch 4 |
+
+## Calling Zoho Billing
+
+Tools are named `ZohoBilling_<Name>`; each JSON below is that tool's `arguments`.
+
+- If `ZohoMCP_executeTool` is available (Zoho Billing connector), call it with `{"body": {"service_name": "ZohoBilling", "tool_name": "<tool>", "arguments": <JSON>}}`.
+- Otherwise call the tool by name (custom Zoho MCP server; the client may add a prefix such as `mcp__<server>__`) with the same JSON.
+- If neither works for a tool in the Tools table, stop and name the missing tools. Never substitute another tool.
+- Load deferred tools with one ToolSearch call. Skip discovery (`ZohoMCP_listTools`, `ZohoMCP_getSchema`) except to fetch one tool's schema after a call is rejected for its arguments.
 
 ## Setup
 
-Resolve org ID via `ZohoBilling_List_all_Organizations`.
-If `$ARGUMENTS` is provided, filter output to products/plans matching that name.
+**Organization:** call `ZohoBilling_List_all_Organizations` (no arguments) unless the user gave an id; use the named org, else `is_default_org: true`; state its name and `mode` (test/live) in one line. `<org>` below is its `organization_id`.
 
-## Fetch (run in parallel)
+## Fetch (in parallel)
 
-| # | Tool | Params |
+All four use this shape; add the `query_params` shown in the table:
+```json
+{"headers": {"X-com-zoho-subscriptions-organizationid": "<org>"}, "query_params": {"page": 1, "per_page": 200}}
+```
+
+| # | Tool | Add to `query_params` |
 |---|------|--------|
-| 1 | `ZohoBilling_List_all_Products` | `per_page: 200` |
-| 2 | `ZohoBilling_List_all_Plans` | `filter_by: PlanStatus.ACTIVE`, `per_page: 200` |
-| 3 | `ZohoBilling_List_all_Addons` | `per_page: 200` |
-| 4 | `ZohoBilling_List_all_Items` | `per_page: 200` |
+| 1 | `ZohoBilling_List_all_Products` | — |
+| 2 | `ZohoBilling_List_all_Plans` | `"filter_by": "PlanStatus.All"` (split by `status`) |
+| 3 | `ZohoBilling_List_all_Addons` | `"filter_by": "AddonStatus.ACTIVE"` |
+| 4 | `ZohoBilling_List_all_Items` | — |
+
+Paginate while `page_context.has_more_page` is true. Plans carry `product_id`, `recurring_price`, `interval`, `interval_unit`, `trial_period`; add-ons carry `type` (recurring / one_time) and `price_brackets`.
 
 ## Output
 
-Group plans under their parent product:
-
 ```
 PRODUCTS & PLANS
-────────────────────────────────────────────────
 Product: Zoho Billing Pro
-  ├── Starter       $29/month   (also: $290/yr)
-  ├── Professional  $79/month   (also: $790/yr)
-  └── Enterprise    $199/month  (also: $1,990/yr)
-
-Product: Add-on Pack
-  └── Extra Users   $9/user/month
-
-ADDONS (N)
+  ├── Starter       $29/month   14-day trial
+  └── Enterprise    $199/month
+ADD-ONS (N)
   • Extra Storage    $5/GB/month
-  • Priority Support $49/month
-
 ONE-TIME ITEMS (N)
-  • Setup Fee        $299 (one-time)
-  • Training Session $499 (one-time)
-────────────────────────────────────────────────
-Total: N products · N active plans · N addons · N items
+  • Setup Fee        $299
+Total: N products · N active plans · N add-ons · N items
+Inactive plans (N)
 ```
-
-Show per plan: name · price · billing frequency · trial days (if any) · status.
-Inactive plans: list separately at the bottom as "Inactive plans (N)" without detail.
 
 ## Constraints
 
-- Only show ACTIVE plans in the main section
-- Group plans by product_id — do not list plans without a product parent
-- Propose-only: no catalog changes
-
-## Edge cases
-
-- No products defined: "No products found — set up your product catalog in Zoho Billing first"
-- $ARGUMENTS filter matches nothing: "No products or plans matching '[filter]' — showing full catalog"
+- Active plans grouped under their `product_id`; inactive plans only counted at the bottom.
+- With `$ARGUMENTS`, show only matching products/plans; no match: "No products or plans matching '[filter]' — showing full catalog". No products: "No products found — set up the catalog in Zoho Billing first."
+- Propose-only: no catalog changes.

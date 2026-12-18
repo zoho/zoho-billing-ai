@@ -1,0 +1,17 @@
+{
+  "name": "onboarding-agent",
+  "version": "2.0.0",
+  "description": "Onboarding for Zoho Billing: interviews the business owner, reads their website or a template for their business type, proposes one setup plan of products, plans, add-ons or items, creates it after approval, then lists the settings to finish and the features that fit.",
+  "author": {
+    "name": "Zoho Billing"
+  },
+  "keywords": [
+    "zoho-billing",
+    "onboarding",
+    "setup",
+    "plans",
+    "pricing",
+    "catalog"
+  ],
+  "repository": "https://github.com/zoho/zoho-billing-ai"
+}

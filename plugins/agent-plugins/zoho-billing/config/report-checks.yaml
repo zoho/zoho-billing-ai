@@ -1,0 +1,54 @@
+# ============================================================
+# Report checks
+# ============================================================
+# Sanity checks and thresholds used by the reporting skills
+# (subscription-metrics, business-performance, business-report,
+# collection-performance, revenue-recognition). EDIT THIS FILE to tune
+# them; you do not need to change any skill.
+#
+# Amounts are in the organization's currency: each amount has a value per
+# currency code. Without an entry for the organization's currency, the skill
+# uses USD and says so.
+
+# ----------------------------------------------------------------
+# 1. MRR continuity
+# ----------------------------------------------------------------
+# Each month's closing MRR (net_mrr) should equal the next month's
+# opening MRR (previous_mrr). A gap larger than this is shown as a
+# warning line with the two months and the amount, and growth figures
+# that span the gap are marked as approximate.
+mrr_continuity_tolerance:
+  USD: 1
+  INR: 100
+  EUR: 1
+  GBP: 1
+
+# ----------------------------------------------------------------
+# 2. DSO cross-check
+# ----------------------------------------------------------------
+# Zoho Billing reports DSO directly. The skills also work it out as
+#   money owed at period end ÷ credit sales in the period × days in the period
+# and warn when the two differ by more than this factor (either way).
+# The warning names both figures and says which one the verdict uses.
+dso_cross_check_factor: 2
+
+# ----------------------------------------------------------------
+# 3. Revenue recognition
+# ----------------------------------------------------------------
+revenue_recognition:
+  # One customer holding more than this share of total deferred revenue
+  # is flagged as concentration.
+  concentration_share: 0.20
+  # Deferred ÷ recognized for the period: below `building` is normal,
+  # from `building` to `review` deferred is building up, above `review`
+  # the timing needs a look.
+  deferred_to_recognized:
+    building: 1.5
+    review: 3
+  # Deferred balances at or above this amount are reviewed one by one
+  # in the close checklist.
+  review_balance:
+    USD: 1000
+    INR: 10000
+    EUR: 1000
+    GBP: 800

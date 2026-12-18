@@ -1,0 +1,90 @@
+# Payment Prevention Decision Matrix
+# Maps card-expiry segments and payment-failure patterns -> prevention action.
+# Read by payment-intelligence-orchestrator (and its helpers) at each run.
+# Edit values here; no skill changes needed. All actions are proposals for human review.
+# Subscriptions already failing payment (in dunning) are handled by dunning-agent, not here.
+
+---
+prevention_matrix:
+  # Renewal amount at or above which a card case gets personal outreach, in the
+  # organization's currency. The skill uses the entry for the organization's
+  # currency code; without one it uses `high_value_amount` (USD) and says so.
+  high_value_amount: 500
+  high_value_amount_by_currency:
+    USD: 500
+    INR: 40000
+    EUR: 500
+    GBP: 400
+
+  # card-expiry-detector: one segment per card
+  card_expiry:
+    expired:              # card expired last month and not yet replaced
+      action: update_payment_method
+      message_template: notify_payment_update_required
+    fails_at_renewal:     # card expires before the subscription's next renewal date
+      action: request_card_update
+      message_template: notify_payment_update_required
+    expiring:             # card expires this or next month, renewal falls before expiry
+      action: remind_card_expiry
+      message_template: remind_card_expiry
+
+  # payment-failure-analyzer: pattern thresholds
+  failure_patterns:
+    systemic_min_share_pct: 30   # a failure type or gateway with >= this share of failures is systemic
+    systemic_min_customers: 5    # ... or that affects >= this many customers
+    trend_change_pct: 20         # +/- change vs prior period that counts as increasing/decreasing
+
+    # Failure type: matched against the lowercased gateway error code/message (first match wins)
+    classification:
+      card_expired: [expired, expiry, invalid card, card number]
+      insufficient_funds: [insufficient, funds, limit exceeded, balance]
+      authentication: [authentication, 3d secure, 3ds, sca]
+      gateway_declined: [declined, do not honor, do_not_honor, gateway, fraud, processing]
+      # anything else -> unknown
+
+    # Prevention action per failure type when the pattern is systemic or increasing
+    actions:
+      card_expired: enable_expiry_reminders
+      insufficient_funds: review_billing_dates
+      authentication: enable_authentication_flow
+      gateway_declined: review_gateway_setup
+      unknown: review_with_gateway_provider
+
+  # Action definitions (all require human review)
+  actions:
+    update_payment_method:
+      description: "Ask the customer to add a new card before the next renewal"
+      urgency: immediate
+      human_review: true
+    request_card_update:
+      description: "Send a card-update request; the renewal will fail on the current card"
+      urgency: high
+      human_review: true
+    remind_card_expiry:
+      description: "Remind the customer their card expires soon"
+      urgency: medium
+      human_review: true
+    personal_outreach:
+      description: "Account owner contacts the customer directly (high-value card case)"
+      urgency: high
+      human_review: true
+    enable_expiry_reminders:
+      description: "Turn on or tighten automatic card-expiry reminder emails in Zoho Billing"
+      urgency: medium
+      human_review: true
+    review_billing_dates:
+      description: "Move renewals closer to customers' paydays or offer a smaller plan to repeat cases"
+      urgency: medium
+      human_review: true
+    enable_authentication_flow:
+      description: "Make sure 3DS/SCA authentication links are sent for renewals that need them"
+      urgency: high
+      human_review: true
+    review_gateway_setup:
+      description: "Check the gateway's settings and decline rules; consider a backup gateway"
+      urgency: high
+      human_review: true
+    review_with_gateway_provider:
+      description: "Raise the unexplained errors with the gateway provider"
+      urgency: medium
+      human_review: true

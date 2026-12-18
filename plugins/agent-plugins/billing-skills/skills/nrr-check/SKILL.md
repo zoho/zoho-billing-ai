@@ -1,64 +1,60 @@
 ---
 name: nrr-check
-description: >
-  Compute Net Revenue Retention and classify it against SaaS industry benchmarks.
-  Use when the user asks about NRR, net revenue retention, whether existing revenue
-  is growing or shrinking, or how well the business retains and expands customer revenue.
-  Do NOT use for MRR growth waterfall, churn rate, or new customer acquisition questions.
-when_to_use: >
-  Trigger on: "nrr", "net revenue retention", "revenue retention", "are we retaining revenue",
-  "how sticky is our revenue", "expansion vs churn", "nrr benchmark", "nrr health".
+description: >-
+  Net revenue retention vs SaaS benchmarks, with the expansion/contraction/churn bridge
+  and retention cohorts. Use for "what's our NRR", "are we retaining revenue", "how
+  sticky is our revenue", "retention cohorts". Not for MRR movement (use mrr-growth) or
+  why customers left (use churn-classifier).
 argument-hint: "[period — e.g. 'last 12 months' or 'this year']"
 ---
 
 # NRR Check
 
-Report Net Revenue Retention rate, classify it against industry benchmarks,
-and surface the cohort with the weakest retention.
+## Tools
+
+| Tool | Read/Write | Step |
+|---|---|---|
+| `ZohoBilling_List_all_Organizations` | Read | Setup |
+| `ZohoBilling_Get_Net_Revenue_Retention_Rate_Report` | Read | Fetch 1 |
+| `ZohoBilling_Get_Subscription_Retention_Rate_Report` | Read | Fetch 2 |
+| `ZohoBilling_Get_Revenue_Retention_Cohort_Report` | Read | Fetch 3 |
+
+## Calling Zoho Billing
+
+Tools are named `ZohoBilling_<Name>`; each JSON below is that tool's `arguments`.
+
+- If `ZohoMCP_executeTool` is available (Zoho Billing connector), call it with `{"body": {"service_name": "ZohoBilling", "tool_name": "<tool>", "arguments": <JSON>}}`.
+- Otherwise call the tool by name (custom Zoho MCP server; the client may add a prefix such as `mcp__<server>__`) with the same JSON.
+- If neither works for a tool in the Tools table, stop and name the missing tools. Never substitute another tool.
+- Load deferred tools with one ToolSearch call. Skip discovery (`ZohoMCP_listTools`, `ZohoMCP_getSchema`) except to fetch one tool's schema after a call is rejected for its arguments.
 
 ## Setup
 
-Resolve org ID via `ZohoBilling_List_all_Organizations`.
-Default period: last 12 months (`SubscriptionDate.LastTwelveMonths`).
+**Organization:** call `ZohoBilling_List_all_Organizations` (no arguments) unless the user gave an id; use the named org, else `is_default_org: true`; state its name and `mode` (test/live) in one line. `<org>` below is its `organization_id`.
+Default period: `SubscriptionDate.LastTwelveMonths`. Allowed `filter_by` (prefix `SubscriptionDate.`): `ThisMonth`, `ThisQuarter`, `ThisYear`, `PreviousMonth`, `PreviousQuarter`, `PreviousYear`, `LastThreeMonths`, `LastTwelveMonths`, `CustomDate` (with `from_date`/`to_date`, `YYYY-MM-DD`).
 
-## Fetch (run in parallel)
+## Fetch (in parallel)
 
-| # | Tool | Purpose |
-|---|------|---------|
-| 1 | `ZohoBilling_Get_Net_Revenue_Retention_Rate_Report` | NRR % for the period |
-| 2 | `ZohoBilling_Get_Revenue_Retention_Cohort_Report` | Cohort-level retention heatmap |
-| 3 | `ZohoBilling_Get_Subscription_Retention_Rate_Report` | Subscriber count retention |
-| 4 | `ZohoBilling_Get_Revenue_Waterfall_Report` | Starting → expansion → contraction → churn → ending MRR |
+1 and 2 (`Net_Revenue_Retention_Rate`, `Subscription_Retention_Rate`):
+```json
+{"query_params": {"organization_id": "<org>", "filter_by": "SubscriptionDate.LastTwelveMonths", "group_by": [{"field": "month_start_time", "group": "report"}]}}
+```
+3. `Revenue_Retention_Cohort` (`no_of_months`: 6, 12, 18 or 24):
+```json
+{"query_params": {"organization_id": "<org>", "cohort_type": "relative", "no_of_months": 12}}
+```
+
+Read `data.net_revenue_retention_rate_breakdown[]` (`previous_mrr`, `expansion_mrr`, `contradiction_mrr` = contraction, `churn_mrr`, `net_revenue_retention_rate`, `gross_revenue_retention_rate`), `data.subscription_retention_rate[]`, and `data.revenue_retention_cohort` (rows per `data.cohort_months[]`).
 
 ## Output
 
-**NRR Summary**
-```
-Net Revenue Retention: XX%
-Band: 🟢 Best-in-class (>110%) | 🟡 Healthy (100–110%) | 🔴 Leaking (<100%)
-```
-
-**Benchmark context**
-| Band | NRR | What it means |
-|---|---|---|
-| 🟢 Best-in-class | > 110% | Expansion more than covers all churn |
-| 🟡 Healthy | 100–110% | Retaining revenue, limited expansion |
-| 🔴 Leaking | < 100% | Losing more than gaining from existing customers |
-
-**Revenue waterfall** — Starting MRR → +Expansion → −Contraction → −Churn → Ending MRR with Δ%.
-
-**Weakest cohort** — Name the acquisition month with the lowest retention percentage from the cohort report. One sentence on what changed at acquisition time if visible.
-
-**Subscriber retention** — Count-based retention rate alongside revenue retention (gap between them signals plan downgrades or ARPU compression).
+1. **NRR: XX%** — 🟢 Best-in-class > 110% (expansion covers churn) · 🟡 Healthy 100–110% · 🔴 Leaking < 100%. Show GRR beside it.
+2. **Bridge** — Starting MRR → +Expansion → −Contraction → −Churn → Ending MRR (from the NRR breakdown).
+3. **Subscriber retention** — count-based rate next to NRR; a gap signals downgrades or ARPU compression.
+4. **Weakest cohort** — acquisition month with the lowest retention %, one sentence on why if visible.
 
 ## Constraints
 
-- NRR formula: (Starting MRR + Expansion − Contraction − Churn) / Starting MRR × 100
-- Do not conflate NRR with gross retention (gross excludes expansion)
-- Propose-only: no subscription changes
-
-## Edge cases
-
-- NRR > 150%: verify the calculation — check for data anomalies before reporting
-- Less than 3 months of data: label as "insufficient history for NRR — showing available period"
-- Cohort data empty: skip weakest-cohort section with a note
+- NRR = (Starting + Expansion − Contraction − Churn) / Starting × 100; never conflate with GRR (excludes expansion).
+- NRR > 150%: check for data anomalies before reporting. < 3 months of data: say "insufficient history — showing available period". Empty cohort data: skip section 4 with a note.
+- Propose-only: no subscription changes.

@@ -5,60 +5,242 @@
   },
   "plugins": [
     {
+      "name": "zoho-billing",
+      "source": {
+        "source": "local",
+        "path": "./plugins/agent-plugins/zoho-billing"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "description": "Run Zoho Billing from Claude, for invoice and subscription businesses: business review, business report for any period with a presentation and email (Zoho Show and Zoho Mail first), sales, cash forecast, overdue invoices and reminders, collection health, unapplied credits, quotes with discount analysis, new sales (customers, quotes, subscriptions, invoices, payment links, payments, refunds), subscription changes, guided plan selection, projects, customer account checks, MRR/ARR/NRR, revenue at risk, failed payments, churn, retention offers, abandoned-cart recovery, trials, renewals, upgrades and cross-sell, refunds, revenue recognition, catalog and onboarding, automations you describe (custom fields, Deluge functions, schedules, buttons) and their monitoring. Every email or change waits for your approval.",
+      "version": "2.0.0",
+      "keywords": [
+        "zoho-billing",
+        "billing",
+        "invoices",
+        "accounts-receivable",
+        "collections",
+        "payment-reminders",
+        "cash-flow",
+        "quotes",
+        "projects",
+        "subscriptions",
+        "mrr",
+        "churn",
+        "dunning",
+        "retention",
+        "revenue-recognition",
+        "onboarding",
+        "quarterly-report"
+      ],
+      "author": {
+        "name": "Zoho Billing"
+      }
+    },
+    {
       "name": "billing-skills",
-      "source": "./plugins/agent-plugins/billing-skills/",
-      "description": "22 standalone skills for Zoho Billing — MRR/ARR/NRR analytics, AR collections, invoice investigation, churn analysis, trial monitoring, payment failure diagnosis, and more.",
-      "version": "0.1.0",
-      "keywords": ["zoho-billing", "mrr", "arr", "nrr", "churn", "collections", "invoices", "dunning", "trials", "payment-failure", "refunds", "analytics", "skills"],
-      "author": { "name": "Zoho Billing" }
+      "source": {
+        "source": "local",
+        "path": "./plugins/agent-plugins/billing-skills"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "description": "(Legacy: install zoho-billing instead) 18 single-job skills for Zoho Billing — business snapshot, MRR/ARR/NRR, churn reasons, at-risk customers, trials, renewals, quotes, refunds, revenue recognition, bad debt, invoice and subscription lookups, catalog and project alerts.",
+      "version": "2.0.0",
+      "keywords": [
+        "zoho-billing",
+        "mrr",
+        "arr",
+        "nrr",
+        "churn",
+        "collections",
+        "invoices",
+        "dunning",
+        "trials",
+        "payment-failure",
+        "refunds",
+        "analytics",
+        "skills"
+      ],
+      "author": {
+        "name": "Zoho Billing"
+      }
     },
     {
       "name": "analyst-agent",
-      "source": "./plugins/agent-plugins/analyst-agent/",
-      "description": "Full-spectrum business analyst for Zoho Billing. Runs three parallel analysis tracks — Sales Performance, Collection Performance, and Subscription Growth — then synthesises them into a single business-health scorecard. Read-only; produces Markdown reports for human review.",
-      "version": "0.1.0",
-      "keywords": ["analytics", "sales-performance", "collections", "mrr", "churn", "business-health"],
-      "author": { "name": "Zoho Billing" }
+      "source": {
+        "source": "local",
+        "path": "./plugins/agent-plugins/analyst-agent"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "description": "(Legacy: install zoho-billing instead) Full-spectrum business analyst for Zoho Billing. Runs three parallel analysis tracks — Sales Performance, Collection Performance, and Subscription Growth — then synthesises them into a single business-health scorecard. Read-only; produces Markdown reports for human review.",
+      "version": "2.0.0",
+      "keywords": [
+        "analytics",
+        "sales-performance",
+        "collections",
+        "mrr",
+        "churn",
+        "business-health"
+      ],
+      "author": {
+        "name": "Zoho Billing"
+      }
     },
     {
       "name": "dunning-agent",
-      "source": "./plugins/agent-plugins/dunning-agent/",
-      "description": "Proactively prevent involuntary churn by analysing subscriptions currently in dunning, grouping them by gateway error code, scoring each by revenue at risk, LTV, lifetime duration, and retry count, and producing a prioritised action report with error-code-specific remediation playbooks for human review.",
-      "version": "0.1.0",
-      "keywords": ["dunning", "payment-failure", "involuntary-churn", "gateway-error", "ltv", "priority", "recovery"],
-      "author": { "name": "Zoho Billing" }
+      "source": {
+        "source": "local",
+        "path": "./plugins/agent-plugins/dunning-agent"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "description": "(Legacy: install zoho-billing instead) Work the subscriptions failing payment now in Zoho Billing: scores the dunning cohort by revenue at risk, groups it by gateway error code and proposes an action per subscription for your approval. To prevent future failures, use payment-intelligence-agent.",
+      "version": "2.0.0",
+      "keywords": [
+        "dunning",
+        "payment-failure",
+        "involuntary-churn",
+        "gateway-error",
+        "ltv",
+        "priority",
+        "recovery"
+      ],
+      "author": {
+        "name": "Zoho Billing"
+      }
     },
     {
       "name": "payment-intelligence-agent",
-      "source": "./plugins/agent-plugins/payment-intelligence-agent/",
-      "description": "Predict and prevent involuntary churn by identifying payment failures early and recommending proactive interventions. Customised with a decision matrix for your company's recovery strategies.",
-      "version": "0.1.0",
-      "keywords": ["payment", "churn", "dunning", "recovery", "decision-matrix"],
-      "author": { "name": "Zoho Billing" }
-    },
-    {
-      "name": "quote-agent",
-      "source": "./plugins/agent-plugins/quote-agent/",
-      "description": "Accelerate quote closure by analysing open quotes, ranking by staleness and close value, and recommending next moves — follow-up, discount, convert, or mark lost.",
-      "version": "0.1.0",
-      "keywords": ["quotes", "sales", "pipeline", "acceleration", "staleness"],
-      "author": { "name": "Zoho Billing" }
+      "source": {
+        "source": "local",
+        "path": "./plugins/agent-plugins/payment-intelligence-agent"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "description": "(Legacy: install zoho-billing instead) Prevent failed payments in Zoho Billing: finds cards that have expired or will expire before renewal and patterns in payment failures by gateway and error, then proposes prevention actions for your approval. For subscriptions failing now, use dunning-agent.",
+      "version": "2.0.0",
+      "keywords": [
+        "payment",
+        "churn",
+        "dunning",
+        "recovery",
+        "decision-matrix"
+      ],
+      "author": {
+        "name": "Zoho Billing"
+      }
     },
     {
       "name": "recovery-agent",
-      "source": "./plugins/agent-plugins/recovery-agent/",
-      "description": "Signup recovery workflow for Zoho Billing. Fetches the last 7 days of lost opportunities and abandoned carts, ranks them by lost value, applies a tunable decision matrix, and produces a propose-only Markdown recovery action report for human review.",
-      "version": "0.1.0",
-      "keywords": ["recovery", "abandoned-cart", "lost-opportunities", "signup-recovery", "revenue-recovery"],
-      "author": { "name": "Zoho Billing" }
+      "source": {
+        "source": "local",
+        "path": "./plugins/agent-plugins/recovery-agent"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "description": "(Legacy: install zoho-billing instead) Signup recovery workflow for Zoho Billing. Fetches the last 7 days of lost opportunities and abandoned carts, ranks them by lost value, applies a tunable decision matrix, and produces a propose-only Markdown recovery action report for human review.",
+      "version": "2.0.0",
+      "keywords": [
+        "recovery",
+        "abandoned-cart",
+        "lost-opportunities",
+        "signup-recovery",
+        "revenue-recovery"
+      ],
+      "author": {
+        "name": "Zoho Billing"
+      }
     },
     {
       "name": "retention-agent",
-      "source": "./plugins/agent-plugins/retention-agent/",
-      "description": "Pre-churn and win-back retention workflow for Zoho Billing. Detects at-risk subscriptions, classifies cancel reasons, applies a tunable decision matrix (LTV x LTD x reason), and produces a propose-only Markdown recommendation report for human review.",
-      "version": "0.1.0",
-      "keywords": ["retention", "churn", "win-back", "subscriptions"],
-      "author": { "name": "Zoho Billing" }
+      "source": {
+        "source": "local",
+        "path": "./plugins/agent-plugins/retention-agent"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "description": "(Legacy: install zoho-billing instead) Pre-churn and win-back retention workflow for Zoho Billing. Detects at-risk subscriptions, classifies cancel reasons, applies a tunable decision matrix (LTV x LTD x reason), and produces a propose-only Markdown recommendation report for human review.",
+      "version": "2.0.0",
+      "keywords": [
+        "retention",
+        "churn",
+        "win-back",
+        "subscriptions"
+      ],
+      "author": {
+        "name": "Zoho Billing"
+      }
+    },
+    {
+      "name": "collections-agent",
+      "source": {
+        "source": "local",
+        "path": "./plugins/agent-plugins/collections-agent"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "description": "(Legacy: install zoho-billing instead) Collections review for Zoho Billing: measures collection health (DSO, collection effectiveness, overdue by age), ranks who holds the overdue money, and sends reminders or sets up automatic reminders only after your approval.",
+      "version": "2.0.0",
+      "keywords": [
+        "collections",
+        "dso",
+        "accounts-receivable",
+        "payment-reminders",
+        "overdue-invoices"
+      ],
+      "author": {
+        "name": "Zoho Billing"
+      }
+    },
+    {
+      "name": "onboarding-agent",
+      "source": {
+        "source": "local",
+        "path": "./plugins/agent-plugins/onboarding-agent"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "description": "(Legacy: install zoho-billing instead) Onboarding for Zoho Billing: interviews the owner, reads their website or a business template, proposes one setup plan of products, plans, add-ons or items, creates it after approval, then lists settings to finish and features that fit.",
+      "version": "2.0.0",
+      "keywords": [
+        "onboarding",
+        "setup",
+        "plans",
+        "pricing",
+        "catalog"
+      ],
+      "author": {
+        "name": "Zoho Billing"
+      }
     }
   ]
 }

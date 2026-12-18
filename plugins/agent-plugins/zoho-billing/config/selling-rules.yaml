@@ -1,0 +1,42 @@
+# ============================================================
+# Selling rules
+# ============================================================
+# Thresholds for guided selling, cross-sell and discount analysis.
+# EDIT THIS FILE to tune them; the skills read it and never hardcode
+# these numbers. Amounts are in the organization's base currency.
+#
+# Used by:
+#   recommend_plan    -> recommend-plan
+#   cross_sell        -> renewals-and-upgrades (cross-sell)
+#   discount_analysis -> follow-up-quotes (discount analysis)
+# ============================================================
+
+recommend_plan:
+  # A plan may cost up to this share above the stated budget and still be
+  # shown as "best fit, over budget" instead of being dropped.
+  over_budget_tolerance_pct: 10
+  # Show at most this many plans in the comparison.
+  max_plans_compared: 3
+
+cross_sell:
+  # Look back this many days of sales.
+  lookback_days: 365
+  # A pair counts only when at least this many customers bought the first
+  # product (enough to trust the share).
+  min_customers_with_first: 10
+  # ...and at least this share of them also bought the second.
+  min_share_pct: 30
+  # Read at most this many plans and this many add-ons (one call each).
+  max_plans_read: 20
+  max_addons_read: 20
+
+discount_analysis:
+  # Decided quotes (accepted, invoiced, declined, expired) from this many days.
+  lookback_days: 365
+  # Read at most this many decided quotes, newest first (one call each).
+  max_quotes_read: 100
+  # Discount bands, in percent of the list price (upper bound inclusive).
+  bands_pct: [0, 10, 20, 30, 100]
+  # A band with fewer decided quotes than this is shown but marked
+  # "too few to trust" and never used for a recommendation.
+  min_quotes_per_band: 30

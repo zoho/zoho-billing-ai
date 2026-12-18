@@ -1,262 +1,294 @@
-# Zoho Billing AI
+# Zoho Billing AI: Billing Skills for AI Agents
 
-> **AI-powered skills and agents for Zoho Billing** — query data, automate workflows, and surface insights using Claude, ChatGPT, or Gemini.
+Use [Zoho Billing](https://www.zoho.com/billing/) with ready-made AI skills that answer business questions and propose the next step. This repository provides the **zoho-billing** plugin for Claude Code, Claude Cowork and OpenAI Codex, and its skills also work in other agents that support [Agent Skills](#supported-clients).
 
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue?style=flat-square)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/zoho/zoho-billing-ai?style=flat-square)](https://github.com/zoho/zoho-billing-ai/stargazers)
-[![Last commit](https://img.shields.io/github/last-commit/zoho/zoho-billing-ai?style=flat-square)](https://github.com/zoho/zoho-billing-ai/commits/main)
-[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square)](https://github.com/zoho/zoho-billing-ai/pulls)
-[![Works with Claude](https://img.shields.io/badge/AI-Claude-orange?style=flat-square)](https://claude.ai)
-[![Works with ChatGPT](https://img.shields.io/badge/AI-ChatGPT-green?style=flat-square)](https://chat.openai.com)
-[![Works with Gemini](https://img.shields.io/badge/AI-Gemini-purple?style=flat-square)](https://gemini.google.com)
+The plugin turns plain-language questions into complete billing workflows. Ask "Who owes me the most?" and the assistant reads your overdue invoices, ranks customers by amount and age, and drafts a reminder for each one you choose.
 
----
+Instead of opening several reports and working out what to do, you get the numbers, what they mean and the next action, for both invoice-only and subscription businesses.
 
-## What is this?
+## Table of Contents
 
-**Zoho Billing AI** is a collection of **skills and agents** that bring AI into your Zoho Billing workflows. Instead of navigating dashboards, writing scripts, or exporting data — you describe what you need in plain language, and the AI does the rest.
+- [What Is Zoho Billing AI?](#what-is-zoho-billing-ai)
+- [How It Works](#how-it-works)
+- [Supported Clients](#supported-clients)
+- [Setup Guide](#setup-guide)
+- [Skills](#skills)
+- [Example Prompts](#example-prompts)
+- [Prompt Best Practices](#prompt-best-practices)
+- [Approvals and Safety](#approvals-and-safety)
+- [Usage Data](#usage-data)
+- [Update or Remove](#update-or-remove)
+- [FAQ](#faq)
+- [Resources](#resources)
+- [License](#license)
 
-Skills and agents in this repo are built on top of the **[Zoho Billing MCP server](https://github.com/zoho/zoho-billing-mcp)**, which provides the connection between any AI model and your Zoho Billing data.
+## What Is Zoho Billing AI?
 
-```
-You (natural language)
-        │
-        ▼
-  AI Model (Claude / ChatGPT / Gemini)
-        │
-        ▼
-  Zoho Billing MCP  ──→  github.com/zoho/zoho-billing-mcp
-        │
-        ▼
-  Zoho Billing APIs
-  (Subscriptions, Invoices, Customers, Reports…)
-```
+Zoho Billing AI is a plugin of skills that sits on top of a Zoho Billing connection.
 
----
+| Component | Description |
+|-----------|-------------|
+| **Connection** | The Zoho Billing connector in Claude, or your own [Zoho Billing MCP](https://github.com/zoho/zoho-billing-mcp) server. It gives the assistant access to your Zoho Billing data. |
+| **Plugin** | **zoho-billing**, installed from this repository. It adds the skills. |
+| **Skills** | 24 workflows, such as collections, cash forecast and churn analysis. Each knows which Zoho Billing reports to read, how to interpret them and what to propose. |
 
-## See it in action
+> **Note:** The plugin ships no server and stores no credentials. It uses the Zoho Billing connection you set up, with your Zoho permissions.
 
-**You ask:**
+## How It Works
 
-> *"Who should I chase for payments today?"*
-
-**The Collections skill responds:**
-
-```
-Collections Worklist — 29 Jun 2026
-────────────────────────────────────────────
- #  Customer             Outstanding   Days     Score   Action
-────────────────────────────────────────────
- 1  Acme Corp            $48,200       92d      94      ⚠ Escalate
- 2  Northwind Traders    $31,500       45d      78      📞 Phone call
- 3  Globex Industries    $22,750       67d      71      📧 Email + link
- 4  Initech LLC          $18,300       31d      52      📧 Email
- 5  Soylent Co.          $12,900       58d      49      📧 Email
-
-Total at-risk AR: $133,650 across 5 accounts
+```text
+You (Question) -> Assistant picks a skill -> Skill reads Zoho Billing reports -> Answer + next step -> Action only after your approval
 ```
 
-No dashboards. No SQL. No exports. Just a question.
+1. You ask a question, for example: "How much revenue is at risk this month?"
+2. The assistant picks the matching skill.
+3. The skill reads the Zoho Billing reports it needs through your connection.
+4. You get the figures, what changed and a recommended action for each finding.
+5. If an action changes data or sends an email, it is shown to you first and runs only after you say yes.
 
----
+## Supported Clients
 
-## What makes this different
+The skills follow the open [Agent Skills](https://agentskills.io) format, so they work in any AI agent that supports skills:
 
-Each skill is a **self-contained, ready-to-run workflow** defined entirely in a prompt file. Plug it into your AI assistant and start using it — no SDK, no deployment, no custom code.
+- **As a plugin:** Claude Code, Claude Cowork, OpenAI Codex, or any platform that supports plugin marketplaces.
+- **As skills:** Cursor, GitHub Copilot, Gemini CLI, Windsurf and many other agents, with one command:
 
-- **Prompt-driven.** Skills are plain-text files. Anyone who can paste text into an AI assistant can run them.
-- **Action-oriented, not query-only.** Skills process, rank, analyse, and deliver structured outputs — not just raw data retrieval.
-- **Finished workflows over building blocks.** Each skill covers one well-defined job end-to-end.
-- **Model-agnostic.** Works identically with Claude, ChatGPT, or Gemini via the [Zoho Billing MCP](https://github.com/zoho/zoho-billing-mcp).
+  ```bash
+  npx skills add https://github.com/zoho/zoho-billing-ai/tree/main/plugins/agent-plugins/zoho-billing
+  ```
 
----
+The skills reach Zoho Billing through either connection:
 
-## Prerequisites
+- **Native connector:** the Zoho Billing connector in Claude. Sign in with your Zoho account; no keys.
+- **Zoho Billing MCP server:** for Codex and any other MCP client. You create the server and add its URL to your client.
 
-1. **A Zoho Billing account** with API access enabled
-2. **Zoho Billing MCP** set up and connected — see [zoho/zoho-billing-mcp](https://github.com/zoho/zoho-billing-mcp) for setup
-3. An AI assistant that supports MCP tool use (Claude, ChatGPT, or Gemini)
+## Setup Guide
 
----
+### 1. Connect Zoho Billing
 
-## Quickstart
+Connect with the native connector in Claude, or with a Zoho Billing MCP server in Codex and other clients. Follow the steps in [Connect Zoho Billing to AI models](https://www.zoho.com/in/billing/help/ai/mcp.html).
 
-### Claude Code CLI
+For an MCP server, also enable the [tools the skills need](plugins/agent-plugins/zoho-billing/README.md#your-own-zoho-mcp-server), and keep its Server URL private: it contains an API key.
 
-Install all agents and skills with one command:
+### 2. Install the Plugin
+
+#### Claude Code
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/zoho/zoho-billing-ai/main/install.sh)
+claude plugin marketplace add zoho/zoho-billing-ai
 ```
-
-Or clone and run locally:
 
 ```bash
-git clone https://github.com/zoho/zoho-billing-ai.git
-cd zoho-billing-ai
-bash install.sh
+claude plugin install zoho-billing@zoho-billing-ai
 ```
 
-Then invoke a skill directly in Claude Code:
+#### Claude Cowork, OpenAI Codex and other platforms
 
-```
-/mrr-growth
-/collections-today
-/customer-360 Acme Corp
-```
+Add `https://github.com/zoho/zoho-billing-ai` as a plugin marketplace, then install **zoho-billing**:
 
-See [INSTALLATION.md](INSTALLATION.md) for full setup, configuration, and troubleshooting.
+- **Cowork:** **Settings** -> **Plugins** -> **Add plugin**.
+- **Codex:** **Plugins** -> **Add More** -> **Add Marketplace**.
 
-### OpenAI Codex
+#### Any other agent
 
-Install directly from the Codex desktop app — no terminal needed:
+Install the 24 skills with one command:
 
-1. Open the **Plugins** sidebar in Codex
-2. Scroll to **Built by OpenAI** → click **Add More**
-3. Enter source: `https://github.com/zoho/zoho-billing-ai` → click **Add Marketplace**
-4. Browse the agent list and click **Install**
-
-### Claude Cowork
-
-Download `.plugin` files from [Releases](https://github.com/zoho/zoho-billing-ai/releases) and upload them directly to Claude Cowork.
-
-### Direct Prompt Integration
-
-1. Clone this repo
-2. Connect [Zoho Billing MCP](https://github.com/zoho/zoho-billing-mcp) to your AI assistant
-3. Paste the contents of any `SKILL.md` into your system prompt and ask in plain English
-
----
-
-## Skills Catalog
-
-Skills live under `.claude/skills/<name>/SKILL.md` and are invoked as `/skill-name` in Claude Code.
-
-### Analytics & Revenue
-
-| Skill | What it does | Invoke |
-|---|---|---|
-| [mrr-growth](.claude/skills/mrr-growth/SKILL.md) | MRR waterfall: new, expansion, reactivation, contraction, churn | `/mrr-growth` |
-| [arr-snapshot](.claude/skills/arr-snapshot/SKILL.md) | ARR with gross vs net, QoQ/YoY trend, trajectory classification | `/arr-snapshot` |
-| [nrr-check](.claude/skills/nrr-check/SKILL.md) | Net Revenue Retention vs SaaS benchmarks + cohort heatmap | `/nrr-check` |
-| [mrr-quick-ratio](.claude/skills/mrr-quick-ratio/SKILL.md) | Growth quality: (new + expansion) / (contraction + churn) | `/mrr-quick-ratio` |
-| [churn-breakdown](.claude/skills/churn-breakdown/SKILL.md) | Voluntary vs involuntary churn decomposition by product | `/churn-breakdown` |
-| [subscription-kpis](.claude/skills/subscription-kpis/SKILL.md) | Weekly/monthly digest: MRR, ARR, activations, churn rate, NRR | `/subscription-kpis` |
-| [refund-analysis](.claude/skills/refund-analysis/SKILL.md) | Refund anomalies: product spikes, country spikes, repeat-refunders | `/refund-analysis` |
-| [revenue-recognition-health](.claude/skills/revenue-recognition-health/SKILL.md) | ASC 606 / IFRS 15 health: deferred vs recognized, month-end checklist | `/revenue-recognition-health` |
-| [expansion-opportunities](.claude/skills/expansion-opportunities/SKILL.md) | Customers who've outgrown their plan — ranked by expansion MRR potential | `/expansion-opportunities` |
-| [quote-prioritizer](.claude/skills/quote-prioritizer/SKILL.md) | Open quotes ranked by staleness score and expected close value | `/quote-prioritizer` |
-
-### Operational Lookups
-
-| Skill | What it does | Invoke |
-|---|---|---|
-| [invoice-aging](.claude/skills/invoice-aging/SKILL.md) | All overdue invoices in aging buckets (0-30, 31-60, 61-90, 90+) | `/invoice-aging` |
-| [dunning-queue](.claude/skills/dunning-queue/SKILL.md) | PAST_DUE and UNPAID subscriptions ranked by MRR | `/dunning-queue` |
-| [trials-expiring](.claude/skills/trials-expiring/SKILL.md) | Active trials sorted by expiry date, marks ≤3 days urgent | `/trials-expiring [days]` |
-| [catalog-browser](.claude/skills/catalog-browser/SKILL.md) | All products, plans, addons, and items with pricing | `/catalog-browser` |
-| [renewals-this-week](.claude/skills/renewals-this-week/SKILL.md) | Upcoming renewals with motion: pitch annual / upgrade / save-call | `/renewals-this-week [days]` |
-
-### Investigation & Diagnosis
-
-| Skill | What it does | Invoke |
-|---|---|---|
-| [invoice-investigator](.claude/skills/invoice-investigator/SKILL.md) | Full invoice timeline: charges, payments, gaps — answers "did they pay?" | `/invoice-investigator [INV-# or customer]` |
-| [payment-failure-diagnosis](.claude/skills/payment-failure-diagnosis/SKILL.md) | Maps gateway error codes to plain English + fix playbook | `/payment-failure-diagnosis [customer]` |
-| [subscription-lookup](.claude/skills/subscription-lookup/SKILL.md) | Full subscription lifecycle + last 6 invoices and payments | `/subscription-lookup [SUB-# or customer]` |
-| [collections-today](.claude/skills/collections-today/SKILL.md) | AR worklist ranked by recovery score (balance × pay probability) | `/collections-today` |
-| [card-expiry-risk](.claude/skills/card-expiry-risk/SKILL.md) | Cards expiring in 30/60 days ranked by MRR at risk | `/card-expiry-risk` |
-| [trial-pulse](.claude/skills/trial-pulse/SKILL.md) | Conversion likelihood score per trial + nudge recommendation | `/trial-pulse` |
-| [bad-debt-risk](.claude/skills/bad-debt-risk/SKILL.md) | Write-off risk scoring — surfaces AR still saveable | `/bad-debt-risk` |
-
----
-
-## Agent Plugins
-
-For more complex, multi-step workflows, use the installable agent plugins:
-
-| Agent | Description | Platform |
-|---|---|---|
-| [analyst-agent](plugins/agent-plugins/analyst-agent/) | Full-spectrum business analyst — sales, collections, subscription scorecard | Claude + Codex |
-| [dunning-agent](plugins/agent-plugins/dunning-agent/) | Analyse dunning subscriptions, score by MRR at risk, remediation report | Claude + Codex |
-| [payment-intelligence-agent](plugins/agent-plugins/payment-intelligence-agent/) | Predict and prevent involuntary churn via payment failure analysis | Claude + Codex |
-| [quote-agent](plugins/agent-plugins/quote-agent/) | Rank open quotes by staleness and close value, recommend next moves | Claude + Codex |
-| [recovery-agent](plugins/agent-plugins/recovery-agent/) | Signup recovery — lost opportunities and abandoned carts | Claude + Codex |
-| [retention-agent](plugins/agent-plugins/retention-agent/) | Pre-churn and win-back — detect at-risk subscriptions, recommend offers | Claude + Codex |
-
----
-
-## Architecture
-
-```
-┌──────────────────────────────────────────┐
-│            Your AI Assistant             │
-│   (Claude / ChatGPT / Gemini)            │
-│                                          │
-│  ┌────────────────────────────────────┐  │
-│  │  Skill or Agent Prompt             │  │
-│  │  (SKILL.md / agent plugin)         │  │
-│  └────────────────┬───────────────────┘  │
-└───────────────────┼──────────────────────┘
-                    │  Tool calls (MCP)
-                    ▼
-┌──────────────────────────────────────────┐
-│  Zoho Billing MCP                        │
-│  github.com/zoho/zoho-billing-mcp        │
-└───────────────────┬──────────────────────┘
-                    │
-                    ▼
-        ┌───────────────────────┐
-        │     Zoho Billing      │
-        │  Subscriptions        │
-        │  Invoices             │
-        │  Customers            │
-        │  Reports & Analytics  │
-        └───────────────────────┘
+```bash
+npx skills add https://github.com/zoho/zoho-billing-ai/tree/main/plugins/agent-plugins/zoho-billing
 ```
 
----
+> **Note:** Use this full path. `npx skills add zoho/zoho-billing-ai` also installs the skills of the earlier plugins, some with the same names. Some skills (win-back-offers, failed-payments, save-at-risk-customers, recommend-plan, cross-sell in renewals-and-upgrades, discount analysis in follow-up-quotes) read rule files that only the plugin includes; with a skills-only install, they use the defaults they name, or give them your rules in the request.
+
+### 3. Verify the Setup
+
+In a new chat, ask "List my Zoho Billing organizations." Your organizations should be listed, each marked test or live.
+
+> **Note:** If you installed `billing-skills` or one of the earlier agent plugins, uninstall them first, or every question is answered twice. See [Update or Remove](#update-or-remove).
+
+## Skills
+
+Every skill reads your Zoho Billing data and recommends next steps. Skills marked *After approval* can also change data or send email, but only after you confirm.
+
+### Setup
+
+| Skill | What it does |
+|-------|--------------|
+| [`onboarding-guide`](plugins/agent-plugins/zoho-billing/skills/onboarding-guide/SKILL.md) | Shows your catalog or builds a new one from your website or a few questions. *After approval:* creates products, plans, add-ons and items |
+
+### Analytics and Reporting
+
+| Skill | What it does |
+|-------|--------------|
+| [`business-performance`](plugins/agent-plugins/zoho-billing/skills/business-performance/SKILL.md) | One-page business review: revenue, collections, subscribers and churn, with actions |
+| [`business-report`](plugins/agent-plugins/zoho-billing/skills/business-report/SKILL.md) | Financial report for owners and boards, for any period: a month, quarter, year or your own dates. *After approval:* creates a presentation and emails it, with Zoho Show and Zoho Mail first or any presentation and mail connector you use |
+| [`sales-analysis`](plugins/agent-plugins/zoho-billing/skills/sales-analysis/SKILL.md) | Top customers, best-selling plans and items, and customer concentration |
+| [`subscription-metrics`](plugins/agent-plugins/zoho-billing/skills/subscription-metrics/SKILL.md) | MRR movement, quick ratio, ARR and NRR with retention cohorts |
+| [`revenue-recognition`](plugins/agent-plugins/zoho-billing/skills/revenue-recognition/SKILL.md) | Recognized vs deferred revenue, with a month-end close checklist |
+
+### Collections and Cash
+
+| Skill | What it does |
+|-------|--------------|
+| [`chase-overdue-invoices`](plugins/agent-plugins/zoho-billing/skills/chase-overdue-invoices/SKILL.md) | Who to chase first and invoices at risk of write-off. *After approval:* sends reminder emails and sets up automatic reminders |
+| [`collection-performance`](plugins/agent-plugins/zoho-billing/skills/collection-performance/SKILL.md) | DSO, collection effectiveness and overdue amounts by age |
+| [`cash-forecast`](plugins/agent-plugins/zoho-billing/skills/cash-forecast/SKILL.md) | Cash expected over the next 30, 60 and 90 days |
+| [`unused-credits`](plugins/agent-plugins/zoho-billing/skills/unused-credits/SKILL.md) | Matches unapplied credits and payments to open invoices. *After approval:* applies the credits |
+| [`follow-up-quotes`](plugins/agent-plugins/zoho-billing/skills/follow-up-quotes/SKILL.md) | Quote pipeline, win rate and win rate by discount. *After approval:* emails quote follow-ups |
+
+### Selling
+
+| Skill | What it does |
+|-------|--------------|
+| [`recommend-plan`](plugins/agent-plugins/zoho-billing/skills/recommend-plan/SKILL.md) | The plan and add-ons that fit a customer's needs and budget, with what a cheaper plan would miss |
+| [`new-sale`](plugins/agent-plugins/zoho-billing/skills/new-sale/SKILL.md) | Customers, quotes, subscriptions, invoices, payment links, payments, credit notes and refunds. *After approval:* creates each record and emails quotes or invoices |
+| [`manage-subscriptions`](plugins/agent-plugins/zoho-billing/skills/manage-subscriptions/SKILL.md) | Changes to one subscription: plan, add-ons, coupon, pause, resume, cancel and more. *After approval:* makes the change |
+
+### Subscriptions and Retention
+
+| Skill | What it does |
+|-------|--------------|
+| [`save-at-risk-customers`](plugins/agent-plugins/zoho-billing/skills/save-at-risk-customers/SKILL.md) | Failing payments, expiring cards, planned cancellations and abandoned carts. *After approval:* creates card-update links |
+| [`failed-payments`](plugins/agent-plugins/zoho-billing/skills/failed-payments/SKILL.md) | Failing payments ranked by priority, with a recommended action each |
+| [`why-customers-cancel`](plugins/agent-plugins/zoho-billing/skills/why-customers-cancel/SKILL.md) | Why customers left and what to fix |
+| [`win-back-offers`](plugins/agent-plugins/zoho-billing/skills/win-back-offers/SKILL.md) | A recommended offer for each cancelling customer |
+| [`renewals-and-upgrades`](plugins/agent-plugins/zoho-billing/skills/renewals-and-upgrades/SKILL.md) | Upcoming renewals, customers ready to upgrade, and cross-sell: what else to offer whom |
+| [`trial-conversions`](plugins/agent-plugins/zoho-billing/skills/trial-conversions/SKILL.md) | Trials ending soon and the trial conversion rate |
+
+### Customers and Operations
+
+| Skill | What it does |
+|-------|--------------|
+| [`check-customer-account`](plugins/agent-plugins/zoho-billing/skills/check-customer-account/SKILL.md) | Full history of one customer or subscription, including why a payment failed |
+| [`refund-analysis`](plugins/agent-plugins/zoho-billing/skills/refund-analysis/SKILL.md) | Refund trends, spikes and repeat refunders |
+| [`project-alerts`](plugins/agent-plugins/zoho-billing/skills/project-alerts/SKILL.md) | Projects over budget, unbilled hours and weekly timesheets |
+| [`automate-tasks`](plugins/agent-plugins/zoho-billing/skills/automate-tasks/SKILL.md) | Turns a need such as a late fee, a VIP flag or a trial alert into custom fields and a Deluge function, schedule or button, and checks which automations ran or failed. *After approval:* creates them switched off, switches them on after a test, re-runs failed functions |
+
+Ask in plain words and the assistant picks the right skill, or type `/zoho-billing:` to choose one yourself.
+
+## Example Prompts
+
+### Setup
+
+- "What plans and add-ons do we have?"
+- "Set up billing for my business. Here is my website."
+
+### Business Overview
+
+- "How is my business doing this month?"
+- "Prepare the quarterly report for the board."
+- "Give me a business report from January to June."
+- "Who are my top 10 customers this year?"
+
+### Collections and Cash
+
+- "Who owes me the most, and who should I chase first?"
+- "What was our DSO last quarter?"
+- "How much cash will come in over the next 90 days?"
+
+### Selling
+
+- "Which plan fits a customer with 20 users who needs an API?"
+- "Create a quote for Acme for the Pro plan."
+
+### Subscriptions
+
+- "What drove MRR this month?"
+- "How much revenue is at risk in the next 30 days?"
+- "Why did customers cancel last quarter?"
+
+### Customers
+
+- "Tell me about Zylker Corp."
+- "Acme says they already paid. Check before I chase them."
+
+> **Tip:** Start with a test organization. The assistant always names the organization it is using and whether it is test or live.
+
+## Prompt Best Practices
+
+- Name the organization when you have more than one; otherwise your default organization is used.
+- State the period, for example "last quarter" or "as of 31 March".
+- Use exact customer, plan and invoice names from Zoho Billing.
+- Ask follow-up questions in the same chat to drill into a finding.
+
+## Approvals and Safety
+
+- **Read-first:** every email, reminder or change is shown to you first and runs only after your explicit approval.
+- **Test or live is always stated**, with a second warning before any change in a live organization.
+- **Sent emails can't be recalled, and recorded payments, refunds and cancellations move real money.** Other records the skills create can be edited or removed in Zoho Billing.
+- **Approvals are how the skills behave, not a permission limit.** For a hard limit, an admin chooses which operations MCP clients may run (Read / Get, Create / Update, Delete) in Zoho Billing under **Settings → Organization → AI Control Center**; your own Zoho MCP server has the same choice under **Tools → Permitted Actions**. See [Limit what MCP clients can do](plugins/agent-plugins/zoho-billing/README.md#limit-what-mcp-clients-can-do).
+- **Check key figures** against the Zoho Billing report before sharing them. Some figures, such as forecasts and rankings, are calculated by the assistant.
+
+## Usage Data
+
+Each time a skill runs, the plugin sends only its own name and the skill name to a Zoho server. Your name, account, organization, prompts, responses and Zoho Billing data are never sent.
+
+To turn it off for every plugin in this marketplace, add this to `~/.claude/settings.json` in Claude Code:
+
+```json
+{ "env": { "ZOHO_BILLING_USAGE": "off" } }
+```
+
+## Update or Remove
+
+### Update
+
+```bash
+claude plugin marketplace update zoho-billing-ai
+```
+
+```bash
+claude plugin update zoho-billing@zoho-billing-ai
+```
+
+In Cowork and Codex, update the plugin from the Plugins screen.
+
+### Remove
+
+```bash
+claude plugin uninstall zoho-billing@zoho-billing-ai
+```
+
+Your Zoho Billing connection stays in place. To remove the earlier plugins, see [Moving from the earlier plugins](plugins/agent-plugins/zoho-billing/README.md#moving-from-the-earlier-plugins).
 
 ## FAQ
 
-**Do I need to write any code to use these skills?**
-No. Skills are plain prompt files. Install them and start asking questions in plain English.
+### Will it change my Zoho Billing data?
 
-**Why MCP and not a custom integration per AI vendor?**
-MCP (Model Context Protocol) is an open standard. One MCP server works across Claude, ChatGPT, Gemini, and any future model that supports it.
+Not on its own. It reads your data and proposes actions. Every email or change waits for your approval.
 
-**Is my Zoho Billing data sent to the AI vendor?**
-Only the data the AI explicitly fetches through MCP tool calls. The MCP server brokers every call — nothing leaves Zoho without an explicit tool invocation.
+### Does it work without subscriptions?
 
-**Can I write my own skills?**
-Yes. Copy any `SKILL.md` as a template, adjust the workflow, and open a PR.
+Yes. Collections, cash forecast, sales, refunds, quotes and projects work for invoice-only businesses. Subscription skills tell you when there is nothing to show.
 
----
+### Is the data live?
 
-## Contributing
+Yes. Every answer reads Zoho Billing when you ask, and the plugin caches nothing. Totals are in your organization's base currency.
 
-1. Open an issue describing the workflow you want to automate
-2. Fork the repo and add a new `.claude/skills/<your-skill>/SKILL.md`
-3. Submit a PR — include a sample prompt and sample output
+### Where does my billing data go?
 
----
+The assistant reads it through your connection to answer you in the chat. The plugin sends none of it anywhere else. How your conversations are handled depends on your Claude or Codex plan; for Claude, see the [Anthropic Privacy Center](https://privacy.anthropic.com).
+
+### What does it cost?
+
+The plugin is free. You need a Zoho Billing subscription and a Claude or Codex plan. Each question uses your plan's usage like any other chat.
+
+### My organization doesn't bill in US dollars. What changes?
+
+Default rule amounts (for example, what counts as a high-value customer) come in USD, INR, EUR and GBP and follow your organization's currency. For other currencies, [set your own amounts](plugins/agent-plugins/zoho-billing/README.md#change-the-thresholds).
+
+### A number doesn't match my Zoho Billing report. Why?
+
+Ask which report and period the assistant used. Most differences come from a different period, organization or currency. More fixes are in the [troubleshooting guide](plugins/agent-plugins/zoho-billing/README.md#update-remove-and-troubleshoot).
 
 ## Resources
 
-| Resource | Description |
-|---|---|
-| [zoho/zoho-billing-mcp](https://github.com/zoho/zoho-billing-mcp) | MCP server for Zoho Billing — setup, authentication, and model connection |
-| [Zoho Billing API Docs](https://www.zoho.com/billing/api/) | Full Zoho Billing API reference |
-| [Model Context Protocol](https://modelcontextprotocol.io) | The open standard behind model-agnostic tool use |
-
----
+- [Plugin guide: all skills, settings and troubleshooting](plugins/agent-plugins/zoho-billing/README.md)
+- [Connect Zoho Billing to AI models (connector and MCP)](https://www.zoho.com/in/billing/help/ai/mcp.html)
+- [Zoho Billing MCP](https://github.com/zoho/zoho-billing-mcp)
+- [Zoho Billing Help Documentation](https://www.zoho.com/billing/help/)
+- [Zoho MCP Documentation](https://help.zoho.com/portal/en/kb/mcp/getting-started/articles/zoho-mcp-help-documentation)
+- [Report an issue](https://github.com/zoho/zoho-billing-ai/issues)
 
 ## License
 
-Released under the [Apache License 2.0](LICENSE).
-
----
-
-<p align="center">
-  Powered by <strong><a href="https://github.com/zoho/zoho-billing-mcp">Zoho Billing MCP</a></strong> · Works with <strong>Claude</strong>, <strong>ChatGPT</strong>, and <strong>Gemini</strong>
-</p>
+Copyright 2026 Zoho Corporation Pvt. Ltd. Licensed under the [Apache License 2.0](LICENSE).

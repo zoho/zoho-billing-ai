@@ -1,78 +1,84 @@
 ---
 name: invoice-investigator
-description: >
-  Full invoice history for a customer: charges, payments applied, credit notes,
-  and any gaps. Use when a customer disputes a charge, claims to have paid,
-  asks about a specific invoice, or when the user needs to investigate a billing
-  discrepancy. Do NOT use for aggregate overdue lists or collections worklists.
-when_to_use: >
-  Trigger on: "customer says they were overcharged", "check invoice [INV-XXX]",
-  "customer paid but still showing overdue", "invoice dispute", "billing discrepancy",
-  "payment history for [customer]", "why is this invoice still open",
-  "did [customer] pay", "invoice investigator".
+description: >-
+  One customer's invoices, payments and credit notes as a timeline to settle disputes:
+  did they pay, what is open, duplicates, unapplied credits. Use for "customer says they
+  paid", "check invoice INV-…", "invoice dispute". Not for overdue lists (use
+  collections-agent) or one subscription (use subscription-lookup).
 argument-hint: "[customer name or invoice number]"
 ---
 
 # Invoice Investigator
 
-Build a complete charge + payment timeline for a customer or specific invoice.
-Designed for dispute resolution.
+## Tools
+
+| Tool | Read/Write | Step |
+|---|---|---|
+| `ZohoBilling_List_all_Organizations` | Read | Setup |
+| `ZohoBilling_List_all_Invoices` | Read | Step 1–2 |
+| `ZohoBilling_Search_Customers` | Read | Step 1 |
+| `ZohoBilling_Get_an_Invoice` | Read | Step 1 |
+| `ZohoBilling_Get_a_Customer` | Read | Step 2 |
+| `ZohoBilling_List_all_Payments` | Read | Step 2 |
+| `ZohoBilling_Get_a_Credit_Note` | Read | Step 2 (optional) |
+
+## Calling Zoho Billing
+
+Tools are named `ZohoBilling_<Name>`; each JSON below is that tool's `arguments`.
+
+- If `ZohoMCP_executeTool` is available (Zoho Billing connector), call it with `{"body": {"service_name": "ZohoBilling", "tool_name": "<tool>", "arguments": <JSON>}}`.
+- Otherwise call the tool by name (custom Zoho MCP server; the client may add a prefix such as `mcp__<server>__`) with the same JSON.
+- If neither works for a tool in the Tools table, stop and name the missing tools. Never substitute another tool.
+- Load deferred tools with one ToolSearch call. Skip discovery (`ZohoMCP_listTools`, `ZohoMCP_getSchema`) except to fetch one tool's schema after a call is rejected for its arguments.
 
 ## Step 1 — Resolve the subject
 
-If `$ARGUMENTS` looks like an invoice number (starts with INV):
-- `ZohoBilling_Get_an_Invoice` with that invoice ID
-- From the invoice, extract the customer ID
+**Organization:** call `ZohoBilling_List_all_Organizations` (no arguments) unless the user gave an id; use the named org, else `is_default_org: true`; state its name and `mode` (test/live) in one line. `<org>` below is its `organization_id`.
 
-If `$ARGUMENTS` is a customer name:
-- `ZohoBilling_Search_Customers` with `search_text: $ARGUMENTS`
-- Confirm if multiple results. Proceed with customer_id.
+- Empty `$ARGUMENTS`: ask "Which customer or invoice number should I investigate?"
+- Invoice number (`INV…`): `List_all_Invoices` with `search_text`, then `Get_an_Invoice` with its `invoice_id`; take `customer_id` from it.
+```json
+{"headers": {"X-com-zoho-subscriptions-organizationid": "<org>"}, "query_params": {"search_text": "<INV-number>", "page": 1, "per_page": 25}}
+```
+```json
+{"headers": {"X-com-zoho-subscriptions-organizationid": "<org>"}, "path_variables": {"invoice_id": "<invoice_id>"}}
+```
+- Customer name: `Search_Customers` (`results[]`: `id`, `text`) with the same `query_params` as the invoice search (`search_text` = name); confirm if several match.
 
-If `$ARGUMENTS` is empty: ask "Which customer or invoice number should I investigate?"
+## Step 2 — Fetch (in parallel)
 
-## Step 2 — Fetch all linked records (in parallel)
-
-| # | Tool | Params |
-|---|------|--------|
-| 1 | `ZohoBilling_Get_a_Customer` | customer_id |
-| 2 | `ZohoBilling_List_all_Invoices` | all, then filter by customer_id |
-| 3 | `ZohoBilling_List_all_Payments` | all, then filter by customer_id |
+1. `Get_a_Customer` (`outstanding_receivable_amount`, `unused_credits_receivable_amount`):
+```json
+{"headers": {"X-com-zoho-subscriptions-organizationid": "<org>"}, "path_variables": {"customer_id": "<customer_id>"}}
+```
+2. `List_all_Invoices` for the customer (paginate while `page_context.has_more_page`):
+```json
+{"headers": {"X-com-zoho-subscriptions-organizationid": "<org>"}, "query_params": {"customer_id": "<customer_id>", "filter_by": "Status.All", "sort_column": "invoice_date", "page": 1, "per_page": 200}}
+```
+3. `List_all_Payments` (`payments[]`: `date`, `amount`, `invoice_number`, `status`):
+```json
+{"headers": {"X-com-zoho-subscriptions-organizationid": "<org>"}, "query_params": {"customer_id": "<customer_id>", "filter_by": "PaymentStatus.All"}}
+```
+4. Only if an invoice lists `credits[]`: `Get_a_Credit_Note` with `"path_variables": {"creditnote_id": "<id>"}` and the same headers.
 
 ## Output
 
-Render a chronological timeline:
-
+One chronological timeline (not separate lists), every invoice and payment for the customer:
 ```
-Invoice Investigation — [Customer Name]
-────────────────────────────────────────────────────────────────
-[May 1]   📄 Invoice INV-10045 created     $2,500   due Jun 1
-[May 15]  💳 Payment received              $1,000   Partial ✅
-[Jun 2]   ⚠  Invoice INV-10045 OVERDUE     $1,500   remaining
-[Jun 5]   📄 Invoice INV-10047 created     $2,500   due Jul 5
-[Jun 10]  ❌ Payment failed                          Card declined
-────────────────────────────────────────────────────────────────
-Open balance: $4,000  (INV-10045 partial $1,500 + INV-10047 full $2,500)
-
-FINDINGS:
-• Customer made a $1,000 partial payment on May 15 — they did pay, partially
-• Remaining $1,500 on INV-10045 is 28 days overdue
-• Payment failure on Jun 10 — card may need updating
+Invoice Investigation — [Customer]
+[May 1]   📄 INV-10045 created       $2,500  due Jun 1
+[May 15]  💳 Payment received        $1,000  partial
+[Jun 2]   ⚠  INV-10045 overdue       $1,500  remaining
+[Jun 10]  ❌ Payment failed                  card declined
+Open balance: $4,000
+FINDINGS
+• Did they pay? yes/no/partial — amount, date
+• Open balance? amount and which invoices
+• Anomalies: duplicate charges, missing payments, credits not applied
 ```
-
-**Findings section** must explicitly answer the most likely question:
-- Did they pay? (yes/no/partial + amount + date)
-- Is there still an open balance? (yes/no + amount)
-- Any anomalies? (duplicate charges, missing payments, credit notes not applied)
 
 ## Constraints
 
-- Build a real timeline sorted by date — not separate invoice and payment lists
-- Show every invoice and payment for this customer, not just the one in $ARGUMENTS
-- Credit notes: if `Get_a_Credit_Note` is needed, call it with the note ID from the invoice
-- Propose-only: no invoice or payment modifications
-
-## Edge cases
-
-- Customer has no invoices: "No invoice history for this customer"
-- Invoice ID doesn't exist: "Invoice [ID] not found — check the number and try again"
-- Payments don't clearly map to invoices: flag "⚠ Payment-to-invoice mapping unclear — manual reconciliation may be needed"
+- No invoices: "No invoice history for this customer". Invoice not found: "Invoice [ID] not found — check the number and try again".
+- Payments that don't map to invoices: "⚠ Payment-to-invoice mapping unclear — manual reconciliation may be needed".
+- Propose-only: no invoice or payment changes.

@@ -1,71 +1,73 @@
 ---
 name: renewals-this-week
-description: >
-  Upcoming renewal worklist: every subscription renewing in the next 14 days with
-  a recommended motion per renewal (hold price, increase, pitch annual, or save-call).
-  Use when the user asks about upcoming renewals, what's renewing soon, or renewal
-  action planning. Do NOT use for past renewals or renewal failure recovery.
-when_to_use: >
-  Trigger on: "upcoming renewals", "what's renewing soon", "renewals this week",
-  "renewals next 14 days", "renewal list", "what renews", "renewal action plan",
-  "renewal motion", "renewal worklist".
+description: >-
+  Subscriptions renewing in the next 14 (or N) days, ranked by amount, with one motion
+  each (hold price, pitch annual, upgrade, save-call). Use for "upcoming renewals",
+  "what's renewing soon". Not for revenue at risk (use revenue-at-risk), retention
+  offers (use retention-agent) or upsell (use expansion-opportunities).
 argument-hint: "[days — e.g. '30' for 30-day window, default is 14]"
 ---
 
 # Renewals This Week
 
-Upcoming renewals ranked by MRR with recommended motion per renewal.
+## Tools
+
+| Tool | Read/Write | Step |
+|---|---|---|
+| `ZohoBilling_List_all_Organizations` | Read | Setup |
+| `ZohoBilling_Get_Upcoming_Renewal_Details_Report` | Read | Fetch 1 |
+| `ZohoBilling_Get_LTV_Report` | Read | Fetch 2 |
+
+## Calling Zoho Billing
+
+Tools are named `ZohoBilling_<Name>`; each JSON below is that tool's `arguments`.
+
+- If `ZohoMCP_executeTool` is available (Zoho Billing connector), call it with `{"body": {"service_name": "ZohoBilling", "tool_name": "<tool>", "arguments": <JSON>}}`.
+- Otherwise call the tool by name (custom Zoho MCP server; the client may add a prefix such as `mcp__<server>__`) with the same JSON.
+- If neither works for a tool in the Tools table, stop and name the missing tools. Never substitute another tool.
+- Load deferred tools with one ToolSearch call. Skip discovery (`ZohoMCP_listTools`, `ZohoMCP_getSchema`) except to fetch one tool's schema after a call is rejected for its arguments.
 
 ## Setup
 
-Resolve org ID via `ZohoBilling_List_all_Organizations`.
-Default window: next 14 days. If `$ARGUMENTS` is a number, use that many days.
+**Organization:** call `ZohoBilling_List_all_Organizations` (no arguments) unless the user gave an id; use the named org, else `is_default_org: true`; state its name and `mode` (test/live) in one line. `<org>` below is its `organization_id`.
+Window: next 14 days; if `$ARGUMENTS` is a number, that many days.
 
-## Fetch (run in parallel)
+## Fetch (in parallel)
 
-| # | Tool | Purpose |
-|---|------|---------|
-| 1 | `ZohoBilling_Get_Upcoming_Renewal_Details_Report` | All upcoming renewals |
-| 2 | `ZohoBilling_Get_Renewal_Summary_Report` | Aggregate renewal stats |
-| 3 | `ZohoBilling_Get_LTV_Report` | LTV per customer for motion scoring |
+1. `Get_Upcoming_Renewal_Details_Report` (`upcoming_renewal_details[].subscriptions[]`: `renewal_date`, `upcoming_renewal_amount`, `plan_name`, `status`, `payment_mode`). `SubscriptionDate.NextSevenDays` / `NextThirtyDays` also work:
+```json
+{"query_params": {"organization_id": "<org>", "filter_by": "SubscriptionDate.CustomDate", "from_date": "<today>", "to_date": "<today+N>", "group_by": [{"field": "none", "group": "report"}], "page": 1, "per_page": 200}}
+```
+2. `Get_LTV_Report` (org-level `data.ltv[]`; no per-customer LTV, so compare each renewal's annualised amount against it):
+```json
+{"query_params": {"organization_id": "<org>", "filter_by": "SubscriptionDate.ThisMonth", "group_by": [{"field": "month_start_time", "group": "report"}]}}
+```
 
-## Motion logic
+Paginate while `page_context.has_more_page` is true.
 
-For each renewing subscription, assign one motion:
+## Motion (first match wins)
 
 | Condition | Motion |
 |---|---|
-| Monthly sub · tenure > 6 months · no payment failures | **Pitch annual** — convert to annual with discount |
-| Usage near plan limit or repeated addon purchases | **Pitch upgrade** — propose next tier |
-| LTV > 90th percentile · no payment issues | **Hold price** — don't risk it |
-| PAST_DUE or dunning incident in last 90 days | **Save-call** — human outreach before renewal |
-| All clear · LTV median range | **Hold price** — standard renewal |
+| `status` past due / unpaid, or a recent payment failure | 📞 **Save-call** — human outreach before renewal (show last payment date and failure reason if known) |
+| Annualised amount well above org LTV | 📅 **Hold price** — don't risk it |
+| Monthly plan, tenure > 6 months, no payment issues | 📆 **Pitch annual** — discount for annual |
+| Usage near plan limit or repeated add-on buys | ⬆ **Pitch upgrade** |
+| Otherwise | 📅 **Hold price** |
 
 ## Output
 
 ```
 Renewals — Next [N] Days    [date]
-Total renewal MRR: $XXX,XXX  ·  N subscriptions
-──────────────────────────────────────────────────────────────────────
- #  Customer              Plan          MRR      Renews    Motion
-──────────────────────────────────────────────────────────────────────
- 1  Acme Corp             Enterprise    $4,200   Jul 1     📅 Hold price
- 2  Beta Inc              Pro (monthly) $  490   Jul 2     📆 Pitch annual
- 3  Startup XYZ           Starter       $   79   Jul 3     ⬆ Pitch upgrade
- 4  At-Risk Co            Professional  $1,200   Jul 4     📞 Save-call
-──────────────────────────────────────────────────────────────────────
+Total renewal amount: $XXX,XXX · N subscriptions
+ #  Customer      Plan            Amount   Renews   Motion
+ 1  Acme Corp     Enterprise      $4,200   Jul 1    📅 Hold price
+ 2  At-Risk Co    Professional    $1,200   Jul 4    📞 Save-call
 By motion: Hold N · Pitch annual N · Pitch upgrade N · Save-call N
 ```
 
-**Save-call** entries always include: last payment date · failure reason if available.
-
 ## Constraints
 
-- Filter to renewals within the specified day window
-- LTV percentiles computed from the LTV report data — do not estimate
-- Propose-only: no subscription changes, no quotes created automatically
-
-## Edge cases
-
-- Zero renewals in window: "No renewals in the next [N] days"
-- LTV data unavailable: default to Hold Price motion and note "LTV data unavailable — using conservative motion"
+- Only renewals inside the window. Zero: "No renewals in the next [N] days".
+- LTV unavailable: default to Hold price and say "LTV data unavailable — using conservative motion".
+- Propose-only: no subscription changes, no quotes created.

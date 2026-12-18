@@ -1,95 +1,59 @@
 ---
 name: recovery-cohort-builder
-description: Build the recovery cohort by fetching the last 7 days of lost opportunities and abandoned carts from Zoho Billing. Normalizes both sources into a unified JSON array sorted by lost_value DESC — lost opportunities first (higher intent), then abandoned carts. Use this skill whenever you need to pull fresh data before a recovery run, or any time someone asks "what leads or carts did we lose this week?", "show me what we need to recover", or "build the recovery list".
+description: "Internal step of recovery-agent: fetches the last 7 days of lost opportunities (failed signups) and abandoned carts and writes one normalized cohort sorted by lost value for recovery-strategy. The only recovery step that calls Zoho Billing."
+user-invocable: false
 ---
 
 # Recovery Cohort Builder
 
-Fetches two Zoho Billing reports — **Lost Opportunities** and **Abandoned Carts** — for the last 7 days, normalizes them into a unified schema, and sorts by `lost_value` DESC. Lost opportunities are fetched first (earlier in the output) because they represent higher-funnel intent worth investigating separately; abandoned carts follow.
+## Tools
 
-The output is a single JSON file ready for the `recovery-strategy` skill to process.
+| Tool | Read/Write | Step |
+|---|---|---|
+| `ZohoBilling_List_all_Organizations` | Read | 1 |
+| `ZohoBilling_Get_Lost_Opportunities_Report` | Read | 2 |
+| `ZohoBilling_Get_Abandoned_Carts_Report` | Read | 2 |
 
-## Output schema (one object per lead/cart)
+## Calling Zoho Billing
 
-```json
-{
-  "source":             "lost_opportunity | abandoned_cart",
-  "record_id":          "API-provided ID",
-  "customer_name":      "string | null",
-  "email":              "string | null",
-  "plan_name":          "string | null",
-  "lost_value":         123.45,
-  "currency":           "USD",
-  "days_since_event":   3,
-  "event_date":         "YYYY-MM-DD",
-  "stage":              "string | null",
-  "raw":                { ...original API fields }
-}
-```
+Tools are named `ZohoBilling_<Name>`; each JSON below is that tool's `arguments`.
 
-`lost_value` is the annual or monthly contract value of what was not recovered. Use whatever monetary field the API provides (`amount`, `total`, `plan_price`, etc.) — prefer annual value when both are present.
+- If `ZohoMCP_executeTool` is available (Zoho Billing connector), call it with `{"body": {"service_name": "ZohoBilling", "tool_name": "<tool>", "arguments": <JSON>}}`.
+- Otherwise call the tool by name (custom Zoho MCP server; the client may add a prefix such as `mcp__<server>__`) with the same JSON.
+- If neither works for a tool in the Tools table, stop and name the missing tools. Never substitute another tool.
+- Load deferred tools with one ToolSearch call. Skip discovery (`ZohoMCP_listTools`, `ZohoMCP_getSchema`) except to fetch one tool's schema after a call is rejected for its arguments.
 
 ## Workflow
 
-### Step 1 — Fetch reports in parallel
+**1. Organization** — unless the user or orchestrator gave an `organization_id`, call `ZohoBilling_List_all_Organizations` (no arguments); use the org the user named, else `is_default_org: true`. State its `name` and `mode` (test/live) in one line. Keep `currency_code` for rows without a currency.
 
-Call both tools with a 7-day date range. Use today's date for `to_date` and 7 days ago for `from_date` (format: `YYYY-MM-DD`).
+**2. Fetch both reports in parallel** with `from_date` = today − 7, `to_date` = today (`YYYY-MM-DD`):
 
-```
-ZohoBilling_get_lost_opportunities_report  — from_date, to_date
-ZohoBilling_get_abandoned_carts_report     — from_date, to_date
-```
-
-If either call returns an empty result set, note it but continue — the cohort may still have data from the other source.
-
-### Step 2 — Normalize
-
-Map API response fields to the unified schema above. Common field mappings to try:
-
-| Unified field    | Lost Opp candidates                    | Abandoned Cart candidates              |
-|------------------|----------------------------------------|----------------------------------------|
-| `record_id`      | `opportunity_id`, `id`                 | `cart_id`, `id`                        |
-| `customer_name`  | `customer_name`, `contact_name`        | `customer_name`, `visitor_name`        |
-| `email`          | `email`, `contact_email`               | `email`, `customer_email`              |
-| `plan_name`      | `plan_name`, `product_name`            | `plan_name`, `product`                 |
-| `lost_value`     | `amount`, `total`, `plan_price`        | `cart_total`, `amount`, `plan_price`   |
-| `event_date`     | `lost_date`, `closed_date`, `date`     | `abandoned_date`, `created_time`       |
-| `stage`          | `stage`, `lost_stage`                  | `checkout_step`, null                  |
-
-If a field is missing or null in the API response, set it to `null` in the output — don't drop the row.
-
-`days_since_event` = today's date − `event_date` in calendar days.
-
-### Step 3 — Sort
-
-Sort the full combined array:
-1. **Source order**: all `lost_opportunity` records first, then `abandoned_cart` records.
-2. **Within each source**: sort by `lost_value` DESC (highest value first).
-
-This ordering ensures the proposal report always leads with the highest-priority recoveries.
-
-### Step 4 — Write output
-
-Save to:
-```
-<workspace>/recovery-runs/<DATE>/cohort-raw.json
+```json
+{"query_params": {"organization_id": "<organization_id>", "from_date": "<from_date>", "to_date": "<to_date>", "page": 1, "per_page": 200}}
 ```
 
-Where `<DATE>` is today in `YYYY-MM-DD` format. Create the directory if it doesn't exist.
+- Lost opportunities: rows in `data.payments`. The report returns the whole range in one call; do not paginate.
+- Abandoned carts: paginate while `page_context.has_more_page` is `true`. On error code `107425` ("Abandoned cart tracking is disabled"), record 0 carts, note "Abandoned cart tracking is off (Settings → Hosted Payment Pages)" and continue.
 
-Print a summary to the user:
+**3. Normalize** each row to:
 
-```
-Recovery cohort built — <DATE>
-  Lost Opportunities : N records   (total lost value: $X,XXX)
-  Abandoned Carts    : N records   (total lost value: $X,XXX)
-  Combined total     : N records   (total lost value: $X,XXX)
-  Saved to: recovery-runs/<DATE>/cohort-raw.json
+```json
+{"source": "lost_opportunity|abandoned_cart", "record_id": "", "customer_name": null, "email": null, "plan_name": null, "lost_value": 0, "currency": "", "days_since_event": 0, "event_date": "YYYY-MM-DD", "stage": null, "raw": {}}
 ```
 
-## Edge cases
+Row field names are not confirmed live (no test rows); take the first candidate present, else `null`:
 
-- **API returns no data for a source** → include that source with 0 records in the summary; don't error.
-- **`lost_value` is null or non-numeric** → default to `0` for sorting; do not drop the record.
-- **Duplicate records** (same `record_id` appearing in both reports) → keep both, add a `duplicate_flag: true` field for downstream review.
-- **Date parsing fails** → set `event_date` to `null` and `days_since_event` to `null`; flag the row.
+| Field | Lost opportunity | Abandoned cart |
+|---|---|---|
+| `record_id` | `opportunity_id`, `id` | `cart_id`, `id` |
+| `customer_name` | `customer_name`, `contact_name` | `customer_name`, `visitor_name` |
+| `email` | `email`, `contact_email` | `email`, `customer_email` |
+| `plan_name` | `plan_name`, `product_name` | `plan_name`, `product` |
+| `lost_value` | `amount`, `total`, `plan_price` | `cart_total`, `amount`, `plan_price` |
+| `event_date` | `lost_date`, `closed_date`, `date` | `abandoned_date`, `created_time` |
+| `stage` | `stage`, `lost_stage` | `checkout_step` |
+
+`days_since_event` = today − `event_date`. Non-numeric `lost_value` → `0`; unparseable date → `event_date` and `days_since_event` `null`. Same `record_id` in both sources → keep both with `duplicate_flag: true`.
+
+**4. Sort and write** — lost opportunities first, then abandoned carts, each by `lost_value` descending. Write `<workspace>/recovery-runs/<DATE>/cohort-raw.json` (a JSON list). Return to the orchestrator: org name/mode, count and total lost value per source, any notes.

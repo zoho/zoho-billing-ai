@@ -1,11 +1,17 @@
 {
   "name": "payment-intelligence-agent",
-  "version": "0.1.0",
-  "description": "Predict and prevent involuntary churn by identifying payment failures early and recommending proactive interventions. Customized with decision matrix for your company's recovery strategies.",
+  "version": "2.0.0",
+  "description": "Prevent failed payments in Zoho Billing: finds cards that have expired or will expire before renewal and patterns in payment failures by gateway and error, then proposes prevention actions for your approval. For subscriptions failing now, use dunning-agent.",
   "author": {
     "name": "Zoho Billing"
   },
-  "keywords": ["subscription", "payment", "churn", "dunning", "recovery", "decision-matrix"],
-  "repository": "https://github.com/zoho/zoho-billing-ai",
-  "mcpServers": "./.mcp.json"
+  "keywords": [
+    "subscription",
+    "payment",
+    "churn",
+    "dunning",
+    "recovery",
+    "decision-matrix"
+  ],
+  "repository": "https://github.com/zoho/zoho-billing-ai"
 }

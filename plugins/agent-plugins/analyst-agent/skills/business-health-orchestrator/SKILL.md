@@ -1,341 +1,165 @@
 ---
 name: business-health-orchestrator
-description: >
-  Run the full analyst pipeline end-to-end — sales performance, collection
-  performance, and subscription growth — then synthesise all three into a
-  single business-health report with an executive narrative and a rich visual
-  dashboard. Use for any request to analyse "overall business health",
-  "monthly business review", "how is the business doing", "full analysis",
-  or any request that spans more than one of the three pillars. Propose-only;
-  writes a Markdown report and renders a live dashboard; never calls mutating
-  endpoints.
+description: >-
+  Monthly business review in Zoho Billing: month-to-date vs the same days last
+  month across sales, collections and subscription growth, as one report with
+  narrative and visual dashboard. Read-only. Use for "monthly business review",
+  "month-to-date vs last month", "full business analysis" or "business review
+  dashboard". Not for a one-page snapshot (use
+  /billing-skills:business-performance) or one metric like MRR movement (use
+  /billing-skills:mrr-growth).
 ---
 
 # Business Health Orchestrator
 
-Runs the full three-pillar analysis and delivers two outputs:
-1. A **Markdown report file** for archiving and sharing
-2. A **visual dashboard** rendered inline via `mcp__visualize__show_widget`
+Delivers a **Markdown report file** and a **visual dashboard** via
+`mcp__visualize__show_widget`. **Propose-only**: no create, update or delete
+calls. Ever.
 
-**Propose-only**: no write, update, or delete API calls. Ever.
+**Running steps**: run each step that names another skill as that skill, with the Skill tool and its full name (`analyst-agent:collection-performance-analysis`, `analyst-agent:sales-performance-analysis`, `analyst-agent:subscription-growth-analysis`), not by reading its file or doing its work here.
 
----
+## Tools
 
-## Pipeline overview
+| Tool | Read/Write | Step |
+|---|---|---|
+| `ZohoBilling_List_all_Organizations` | Read | 1 |
 
-```
-Step 1  Pre-flight  (org ID, date windows, output path check)
-Step 2  Run three pillars in parallel
-          ├── sales-performance-analysis
-          ├── collection-performance-analysis
-          └── subscription-growth-analysis
-Step 3  Synthesise cross-pillar insights
-Step 4  Write Markdown report file
-Step 5  Render visual dashboard  ← show_widget
-Step 6  Post one-paragraph chat summary
-```
+All other reads happen inside the three pillar skills (see their Tools tables).
 
----
+## Calling Zoho Billing
+
+Tools are named `ZohoBilling_<Name>`; each JSON below is that tool's `arguments`.
+
+- If `ZohoMCP_executeTool` is available (Zoho Billing connector), call it with `{"body": {"service_name": "ZohoBilling", "tool_name": "<tool>", "arguments": <JSON>}}`.
+- Otherwise call the tool by name (custom Zoho MCP server; the client may add a prefix such as `mcp__<server>__`) with the same JSON.
+- If neither works for a tool in the Tools table, stop and name the missing tools. Never substitute another tool.
+- Load deferred tools with one ToolSearch call. Skip discovery (`ZohoMCP_listTools`, `ZohoMCP_getSchema`) except to fetch one tool's schema after a call is rejected for its arguments.
 
 ## Step 1 — Pre-flight
 
-**Org ID**: Call `list_organizations`. If multiple exist, ask which one.
+**Organization**: unless the user gave an id, call
+`ZohoBilling_List_all_Organizations` (no arguments); use the named org, else
+`is_default_org: true`. State its name and `mode` (test/live) in one line.
 
-**Date windows** — compute and confirm with the user in one message before
-any tool calls:
+**Date windows** — compute and confirm in one message before any report call:
 
 ```
-today         = current date
-cm_start      = first day of current calendar month
-cm_end        = today
-lm_start      = first day of prior calendar month
-lm_end        = same day number as today in prior month
-              (cap at last day of prior month if today > prior month length)
-
-period_label_cm = e.g. "May 1–19"
-period_label_lm = e.g. "April 1–19"
+cm_start = 1st of current month      cm_end = today
+lm_start = 1st of prior month        lm_end = same day number in prior month
+                                     (capped at the prior month's last day)
+period_label_cm = "May 1–19"         period_label_lm = "April 1–19"
 ```
 
-Say in chat:
-> "I'll compare **May 1–19** vs **April 1–19** (same-period MoM).
-> Want to use different dates, or shall I proceed?"
+> "I'll compare **May 1–19** vs **April 1–19** (same-period MoM). Different dates, or proceed?"
 
-If the user provides custom dates, validate that both windows span the same
-number of days. Warn if they differ — the comparison will still run, but the
-asymmetry should be noted in the report.
+Custom dates: if the windows differ in length, warn and note it in the report.
 
-**Output path**: Check `analysis-runs/<YYYY-MM-DD>/business-health-report.md`.
-If it exists, ask: "A report already exists for today — overwrite, or save
-as `-v2`?" Never overwrite silently.
-
----
+**Output path**: `analysis-runs/<YYYY-MM-DD>/business-health-report.md`. If it
+exists, ask "overwrite, or save as `-v2`?" Never overwrite silently.
 
 ## Step 2 — Run three pillars in parallel
 
-Issue all three skill instructions in a **single turn**. Pass to each:
-- `org_id`
-- `cm_start`, `cm_end`, `lm_start`, `lm_end`, `period_label_cm`, `period_label_lm`
-- Instruction: "Don't re-prompt for dates — use the values passed here"
+In one turn run `sales-performance-analysis`, `collection-performance-analysis`
+and `subscription-growth-analysis`, passing `org_id`, `cm_start`, `cm_end`,
+`lm_start`, `lm_end`, both labels, and "don't re-prompt for dates".
 
-For collection-performance-analysis: also pass `gross_invoiced_cp` and
-`gross_invoiced_pp` from sales-performance-analysis so it doesn't re-fetch
-invoice summaries. If running truly in parallel (first turn), collection
-efficiency will be computed in a second pass once sales data is available.
+Pass `gross_invoiced_cp/pp` from sales to collections so it skips its own
+invoice fetch; if they ran in the same turn, compute collection efficiency in a
+second pass once the sales figures exist.
 
-Collect from each pillar:
-- `metrics` object
-- `flags` array
-- Markdown section text
-- `top_items`, `top_plans`, `top_products`, `top_countries` arrays
+Collect from each: `metrics`, `flags`, Markdown section, and the `top_items`,
+`top_plans`, `top_products`, `top_countries`, `mrr_decomposition`,
+`renewal_failures` arrays.
 
----
+## Step 3 — Cross-pillar insights
 
-## Step 3 — Synthesise cross-pillar insights
+At most **3**, only if present in the data — fabricating is worse than none.
+2–3 sentences each, with the numbers and a proposed (not automated) action.
 
-Look for patterns that only emerge when all three data streams are compared.
-Surface at most **3 genuine cross-pillar patterns** — fabricating is worse than
-finding none. Describe each with the specific numbers involved.
+| Pattern | Look for |
+|---|---|
+| Revenue-Collections gap | Gross invoiced up, collection efficiency down |
+| MRR-Revenue mismatch | MRR up, net revenue down (credit notes, downgrades) |
+| Activation-Cash lag | Activations surge without more collections (trials/free) |
+| Churn-Refund correlation | Churn and refunds both up |
+| Concentration double-risk | Top-item and top-country concentration both high |
+| Renewal-failure leading indicator | High renewal-failure amount at risk → next month's involuntary churn |
+| ARPU-Net Revenue alignment | ARPU up, net revenue flat → fewer customers paying more |
 
-Look for these (only flag what's actually present in the data):
-
-| Pattern | Signal sources | What to look for |
-|---|---|---|
-| Revenue-Collections gap | Revenue + Collections | Gross invoiced grew but collection efficiency fell → billing outpaced cash recovery |
-| MRR-Revenue mismatch | Revenue + Subscriptions | Net revenue down despite MRR up → credit note spike or plan downgrades |
-| Activation-Cash lag | Subscriptions + Collections | Activation surge but no matching collections increase → new subs on trial/free |
-| Churn-Refund correlation | Subscriptions + Collections | Both churn and refunds up → possible product/onboarding signal |
-| Concentration double-risk | Revenue + Subscriptions | Top-item AND top-country concentration both high simultaneously |
-| Renewal-failure leading indicator | Collections + Subscriptions | High renewal failure MRR at risk → next month's involuntary churn forecast |
-| ARPU-Net Revenue alignment | Subscriptions + Revenue | ARPU up but net revenue flat → fewer customers paying more; growth is fragile |
-
-For each pattern found, write 2–3 sentences naming the specific numbers and
-what action they suggest (propose-only — not an automated action).
-
----
-
-## Step 4 — Write the Markdown report
-
-File: `analysis-runs/<YYYY-MM-DD>/business-health-report.md`
-
-Structure:
+## Step 4 — Markdown report
 
 ```markdown
 # Business Health Report — <YYYY-MM-DD>
-_<period_label_cm> vs <period_label_lm> (same-period MoM)_
-_Organisation: <org_name>_
-
----
+_<period_label_cm> vs <period_label_lm> (same-period MoM) · Organisation: <org_name>_
 
 ## Executive Summary
-
-_3–5 sentences. Lead with the most important number (usually MRR or net revenue
-delta). Call out the single most important positive and the single most important
-concern. End with one actionable recommendation. Write for a VP reading on mobile —
-every sentence must contain a number or a direction._
-
----
+<3–5 sentences of prose. Lead with the biggest number (MRR or net revenue Δ),
+one positive, one concern, one action. Every sentence has a number or direction.>
 
 ## Cross-Pillar Insights
-
-_(1–3 insights, or omit section if none found.)_
-
-**<Pattern name>** — <2–3 sentences with specific numbers>
-
----
-
-<!-- Pillar sections pasted here from each skill's Markdown output -->
+**<Pattern>** — <2–3 sentences with numbers>   (omit section if none)
 
 <SALES_PERFORMANCE_SECTION>
-
----
-
 <COLLECTION_PERFORMANCE_SECTION>
-
----
-
 <SUBSCRIPTION_GROWTH_SECTION>
 
----
-
 ## Flags & Watch Items
-
-_(Consolidated from all three pillars — red flags first, then amber.)_
-
-- ⚠️ <flag with specific number>
-
----
+- ⚠️ <flag with number>   (serious first)
 
 ## Recommended Actions
+1. **<Action>** — <who, what, by when, expected outcome>   (max 5, propose-only)
 
-_(Propose-only. Max 5. Specific, measurable, assigned to a function.)_
-
-1. **<Action>** — <who does what, by when, expected outcome>
-
----
-
-_Generated: <timestamp> · Org: <org_name>_
-_Same-period comparison: <cm_window> vs <lm_window>_
+_Generated: <timestamp> · Org: <org_name> · <cm window> vs <lm window>_
 ```
 
-### Report writing rules
-- Every number gets commas ≥ 1,000. Percentages to one decimal.
-- No green/amber/red signal labels — the numbers are the signal.
-- Executive Summary: no bullet points. Prose only. Max 5 sentences.
-- If a pillar had no data → write "Insufficient data for <period>" in that section.
-- Recommended actions: must be executable today. "Review the 7 customers with
-  repeated payment failures and trigger a card-update email" is an action.
-  "Monitor churn" is not.
+Rules: thousands separators; percentages to one decimal; no green/amber/red
+labels; a pillar with no data says "Insufficient data for <period>". Actions
+must be doable today ("Email the 7 customers with repeated payment failures a
+card-update link"), not "Monitor churn".
 
----
+## Step 5 — Dashboard
 
-## Step 5 — Render the visual dashboard
+Call `mcp__visualize__read_me` (modules `["data_viz", "chart", "diagram"]`),
+then `mcp__visualize__show_widget` with one self-contained HTML page; all data
+embedded as inline JSON from the pillar outputs, no fetches, no localStorage.
 
-After writing the report file, call `mcp__visualize__read_me` (modules:
-`["data_viz", "chart", "diagram"]`) to get rendering context, then call
-`mcp__visualize__show_widget` with a rich self-contained HTML dashboard.
+Sections:
+1. **Header** — title, periods, org, run time; three KPI cards: Net Revenue,
+   MRR, Net Subs Growth, each with ▲/▼ Δ vs PP.
+2. **Revenue** — grouped bars Gross vs Net (CP, PP); horizontal Top-10 items
+   (CP bars with a PP marker); compact Top-10 plans table with Δ.
+3. **Collections** — tiles: Total Collected, Collection Efficiency, Refund
+   Rate, Failure Rate (each with Δ); grouped bar Payments vs Refunds (CP, PP);
+   top-5 renewal failures table (customer | amount at risk | failed date).
+4. **Subscriptions** — MRR stacked bar (New / Expansion / Reactivation /
+   Contraction / Churned / Net) or a simple PP → CP bar if no decomposition;
+   donuts for activations by product and by country (top 5 + Others); top-10
+   product and country tables, net-negative rows lightly red.
+5. **Cross-pillar insights** — one callout card each (omit if none).
+6. **Flags & actions** — two columns.
 
-### Dashboard layout
+Style: system-ui, `font-variant-numeric: tabular-nums`, background #F8F9FA,
+cards 1px #E2E8F0 radius 8px, positive #16A34A, negative #DC2626, neutral
+#64748B, accent #0EA5E9, no purple gradients; Chart.js from cdnjs.cloudflare.com;
+works at 1280px down to 900px.
 
-The dashboard is a **single HTML page** with no external data fetches. All
-data is embedded as inline JSON constants from the pillar output objects.
-
-#### Header strip
-
-```
-Business Health — <period_label_cm> vs <period_label_lm>  |  Org: <org_name>  |  Run: <timestamp>
-```
-
-Three KPI cards in a row:
-```
-┌─────────────────────┐  ┌─────────────────────┐  ┌─────────────────────┐
-│  Net Revenue        │  │  MRR                │  │  Net Subs Growth    │
-│  $X  ▲/▼ N%        │  │  $X  ▲/▼ N%        │  │  +N  ▲/▼ N         │
-│  vs <PP label>      │  │  vs <PP label>      │  │  vs <PP label>      │
-└─────────────────────┘  └─────────────────────┘  └─────────────────────┘
-```
-
-Use colour: green for positive delta, red for negative, neutral grey for flat.
-Avoid purple gradients — use a clean blue/teal + slate palette.
-
-#### Section 1 — Revenue (bar charts)
-
-Two side-by-side bar charts using Chart.js:
-1. **Revenue bars**: grouped bars — Gross Invoiced vs Net Revenue for CP and PP.
-   X-axis: periods. Y-axis: dollar amount. Hover tooltip shows both values.
-2. **Top 10 Items**: horizontal bar chart — CP revenue per item, sorted
-   descending. Each bar shows a small PP marker (dot or line) so the viewer
-   can see MoM movement at a glance.
-
-Below the charts: a compact table showing Top 10 Plans with CP revenue, PP revenue,
-and Δ column. Positive deltas in green, negative in red.
-
-#### Section 2 — Collections (metrics + chart)
-
-A row of four metric tiles:
-```
-Total Collected   Collection Efficiency   Refund Rate   Failure Rate
-$X  (▲/▼ N%)     N%  (▲/▼ Npp)          N%  (▲/▼ Npp)  N%  (▲/▼ Npp)
-```
-
-One horizontal grouped bar chart — Payments Received vs Refunds for CP and PP.
-
-Below: a small table of renewal failures (top 5 by MRR at risk) if any exist.
-Format: customer name | MRR at risk | renewal failure date.
-
-#### Section 3 — Subscription Growth (line + donut charts)
-
-Left: **MRR movement** — a waterfall-style chart (if decomposition data
-exists) or a simple bar showing MRR_PP → MRR_CP with the delta labelled.
-If MRR decomposition is available, use a stacked bar: New / Expansion /
-Contraction / Churned / Net.
-
-Right: two small donut charts side by side:
-- **Activations by product** — top 5 products + "Others" slice
-- **Activations by country** — top 5 countries + "Others" slice
-
-Below the charts: two compact tables side by side — Product Performance and
-Country Performance (top 10 each), showing Act CP, Can CP, Net CP, MoM Δ.
-Net negative rows get a subtle red background.
-
-#### Section 4 — Cross-Pillar Insights (callout cards)
-
-For each cross-pillar insight found in Step 3, render a callout card:
-```
-┌──────────────────────────────────────────────────────────┐
-│  ⚡  Revenue-Collections Gap                              │
-│  Gross invoiced grew 8% but collection efficiency fell   │
-│  from 91% to 84% — $32k of new invoicing is outstanding. │
-│  Pillars: Revenue × Collections                          │
-└──────────────────────────────────────────────────────────┘
-```
-
-If no cross-pillar insights were found, omit this section.
-
-#### Section 5 — Flags & Recommended Actions
-
-Two-column layout:
-- Left: flags list (icons: ⚠️ for watch items, 🚨 for serious flags)
-- Right: recommended actions list (numbered, compact)
-
-#### Dashboard styling rules
-
-- Font: system-ui or IBM Plex Sans (load from Google Fonts inline if available,
-  fall back to system-ui)
-- Monospaced numbers: use `font-variant-numeric: tabular-nums` so columns align
-- Background: white or very light grey (#F8F9FA)
-- Card borders: 1px #E2E8F0, border-radius 8px, subtle box-shadow
-- Positive delta: #16A34A (green-700)
-- Negative delta: #DC2626 (red-600)
-- Neutral: #64748B (slate-500)
-- Primary accent: #0EA5E9 (sky-500) — for chart bars, headings
-- Charts: Chart.js from cdnjs.cloudflare.com (allowed CDN)
-- No localStorage, no external API calls — all data embedded at render time
-- Must render correctly at 1280px width and scale down to 900px
-
-#### Loading messages for show_widget
-
-```
-["Crunching revenue numbers", "Mapping collections health", "Building subscription charts", "Assembling your dashboard"]
-```
-
----
+Loading messages: `["Crunching revenue numbers", "Mapping collections health", "Building subscription charts", "Assembling your dashboard"]`
 
 ## Step 6 — Chat hand-off
 
-One message only after the dashboard renders:
-
-1. `computer://` link to the Markdown report file
-2. A single paragraph (3–5 sentences) in second person:
-   > "Your net revenue grew N% MoM reaching $X, driven by… The MRR picture is…
-   > One concern: … The full report and interactive dashboard are above."
-
-Stop. Do not re-explain every metric — they can see the dashboard.
-
----
+One message: link to the report file, then one 3–5 sentence second-person
+paragraph ("Your net revenue grew N% to $X, driven by… One concern: …"). Stop.
 
 ## Edge cases
 
-- **A pillar errors out**: complete the other two, mark the failed pillar as
-  `⚠️ Error — <message>` in both report and dashboard. Never suppress errors silently.
-- **No cross-pillar insights**: omit Section 4 from the dashboard entirely;
-  don't invent observations.
-- **MRR decomposition unavailable**: omit the waterfall; use a simple MRR
-  comparison bar instead.
-- **Overwrite conflict**: always ask before overwriting; never silently destroy
-  an existing report.
-- **Org < 30 days old**: PP data empty. Note it in the report header. Dashboard
-  still renders with PP bars at zero.
-- **Custom date window mismatch (different day counts)**: note once in the report
-  header and in the dashboard subtitle — "⚠️ Unequal windows: CP is N days, PP
-  is M days — percentages may not be directly comparable."
+- **A pillar fails**: finish the other two; show `⚠️ Error — <message>` for it in report and dashboard.
+- **No insights**: omit the section and the dashboard callouts.
+- **No MRR decomposition**: simple MRR comparison bar.
+- **Org < 30 days old**: PP empty; note in header; PP bars at zero.
+- **Unequal custom windows**: note once in header and dashboard subtitle.
 
----
+## Never
 
-## What this orchestrator deliberately does NOT do
-
-- Call any create, update, or delete endpoint
-- Send Cliq messages or emails automatically
-- Generate invoices, apply credits, or issue refunds
-- Auto-execute any recommended action
-- Re-run silently if a report already exists
-- Render a dashboard that fetches live data at view time (all data is embedded)
+Call create/update/delete endpoints, send messages or emails, issue invoices,
+credits or refunds, auto-run any recommended action, overwrite a report
+silently, or render a dashboard that fetches live data.

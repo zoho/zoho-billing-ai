@@ -1,0 +1,31 @@
+{
+  "name": "zoho-billing",
+  "version": "2.0.0",
+  "description": "Run Zoho Billing from Claude, for invoice and subscription businesses: business review, business report for any period with a presentation and email (Zoho Show and Zoho Mail first), sales, cash forecast, overdue invoices and reminders, collection health, unapplied credits, quotes with discount analysis, new sales (customers, quotes, subscriptions, invoices, payment links, payments, refunds), subscription changes, guided plan selection, projects, customer account checks, MRR/ARR/NRR, revenue at risk, failed payments, churn, retention offers, abandoned-cart recovery, trials, renewals, upgrades and cross-sell, refunds, revenue recognition, catalog and onboarding, automations you describe (custom fields, Deluge functions, schedules, buttons) and their monitoring. Every email or change waits for your approval.",
+  "author": {
+    "name": "Zoho Corporation",
+    "url": "https://www.zoho.com/billing/"
+  },
+  "homepage": "https://www.zoho.com/billing/",
+  "repository": "https://github.com/zoho/zoho-billing-ai",
+  "keywords": [
+    "zoho-billing",
+    "billing",
+    "invoices",
+    "accounts-receivable",
+    "collections",
+    "payment-reminders",
+    "cash-flow",
+    "quotes",
+    "projects",
+    "subscriptions",
+    "mrr",
+    "churn",
+    "dunning",
+    "retention",
+    "revenue-recognition",
+    "onboarding",
+    "abandoned-carts",
+    "quarterly-report"
+  ]
+}

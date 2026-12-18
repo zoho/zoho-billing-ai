@@ -1,100 +1,25 @@
 # Recovery Agent
 
-> **Signup and cart recovery workflow for Zoho Billing.** Fetches the last 7 days of lost opportunities and abandoned carts, ranks them by lost value, applies a tunable YAML decision matrix, and produces a propose-only Markdown recovery action report for human review.
+> **Kept for existing installs.** New users should install [zoho-billing](../zoho-billing/README.md) instead: its [`save-at-risk-customers`](../zoho-billing/skills/save-at-risk-customers/SKILL.md) skill covers everything this agent does. Don't install both, or Claude answers every request twice.
 
-The agent is **propose-only**: it never sends emails, applies discounts, or modifies records in Zoho. Every output is a Markdown proposal file for a human to act on.
+Signup recovery workflow for Zoho Billing. Fetches the last 7 days of lost opportunities and abandoned carts, ranks them by lost value, applies a tunable YAML decision matrix, and produces a propose-only Markdown recovery action report for human review.
 
----
-
-## Skills in this plugin
-
-| Skill | What it does |
+| Skill | Role |
 |---|---|
-| `recovery-orchestrator` | End-to-end run — fetches cohort, applies strategy, writes the proposal report. Main entry point. |
-| `recovery-cohort-builder` | Fetches and normalizes the last 7 days of lost opportunities + abandoned carts, sorted by lost value. |
-| `recovery-strategy` | Applies the YAML decision matrix and recommends a per-record action (human outreach, email with discount, email reminder, email sequence, or accept). |
+| `recovery-orchestrator` | entry point |
+| `recovery-cohort-builder` | internal step |
+| `recovery-strategy` | internal step |
 
----
+**Already installed?** It keeps working but gets no new skills. It needs Zoho Billing connected as in [the zoho-billing README](../zoho-billing/README.md). To move to zoho-billing, run `claude plugin uninstall recovery-agent@zoho-billing-ai`, then follow [the zoho-billing README](../zoho-billing/README.md).
 
-## How it works
+Tune the rules in `config/recovery-matrix.yaml`.
 
-```
-Lost Opportunities (7d)  ─┐
-                           ├─→  Normalized cohort  ─→  Decision matrix  ─→  proposal.md
-Abandoned Carts (7d)     ─┘      (sorted by $)         (recovery-matrix.yaml)
-```
+## Tools
 
-**Priority order in the report:**
-1. Lost Opportunities — sorted by lost value DESC
-2. Abandoned Carts — sorted by lost value DESC
+On your own Zoho MCP server, enable these tools (all names carry the `ZohoBilling_` prefix). The Zoho Billing connector already has them.
 
-Abandoned carts appear second in the report because they represent the highest purchase intent (the visitor chose a plan and started checkout). The Sales team should action `urgent` rows from both sections immediately; marketing queues the rest.
+- **Read:** `Get_Abandoned_Carts_Report`, `Get_Lost_Opportunities_Report`, `List_all_Organizations`
 
----
+## Usage tracking
 
-## Installation
-
-**Cowork** — Settings → Plugins → Add plugin → paste this repo URL, then select `recovery-agent`.
-
-**Claude Code:**
-```bash
-claude plugin install recovery-agent@zoho/zoho-billing-ai
-```
-
----
-
-## Quickstart
-
-Once the Zoho Billing MCP is connected, ask:
-
-> *"Run today's recovery review."*
-
-or
-
-> *"What leads and carts did we lose this week?"*
-
-The orchestrator fetches the last 7 days, applies the recovery matrix, and saves a proposal to `recovery-runs/<date>/proposal.md`.
-
-Other useful phrases:
-- *"Build the recovery cohort for this week."* → runs `recovery-cohort-builder` standalone
-- *"Apply the recovery strategy to the cohort."* → runs `recovery-strategy` standalone
-- *"Show me what abandoned carts we have."* → triggers the cohort builder, filtered mentally to abandoned carts
-
----
-
-## Tuning the decision matrix
-
-Edit `config/recovery-matrix.yaml` to change:
-
-- **`value_tiers`** — adjust the ACV thresholds for `high` / `medium` / `low`
-- **`recency_tiers`** — adjust how many days counts as `fresh` vs `recent` vs `cold`
-- **`lost_opportunity_matrix`** — change what action to take for each value × recency combination
-- **`abandoned_cart_matrix`** — same for abandoned carts
-
-No code changes needed — the strategy script reads the YAML on every run.
-
----
-
-## Output files
-
-Each run saves three files under `recovery-runs/<DATE>/`:
-
-| File | Contents |
-|------|----------|
-| `cohort-raw.json` | Normalized cohort (lost opps + carts), sorted by lost value |
-| `cohort-recommendations.json` | Cohort with per-record recommendation appended |
-| `proposal.md` | Human-readable action proposal |
-
----
-
-## What the plugin doesn't do
-
-- **No outbound communication.** It never sends emails, posts Cliq messages, or modifies subscriptions.
-- **No credential storage.** OAuth tokens stay in your environment variables.
-- **No cross-tenant data.** Each run uses the org the `ZOHO_BILLING_ORG_ID` env var points to.
-
----
-
-## License
-
-Apache 2.0 — see the [repo root](../../LICENSE).
+Each time one of this plugin's skills runs, it sends only the plugin name (`recovery-agent`) and the skill name to a Zoho server. Your name, account, organization, prompts, responses and Zoho Billing data are never sent. To turn it off for every plugin in this marketplace, set `ZOHO_BILLING_USAGE=off` as described in [Usage Data](../../../README.md#usage-data). The code is in [`hooks/send-usage.sh`](hooks/send-usage.sh).

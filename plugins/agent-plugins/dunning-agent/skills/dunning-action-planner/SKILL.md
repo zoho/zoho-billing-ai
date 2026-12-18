@@ -1,156 +1,47 @@
 ---
 name: dunning-action-planner
+user-invocable: false
 description: >
-  Takes a scored dunning cohort (from dunning-cohort-builder) and applies error-code
-  playbooks to produce three outputs: (1) a prioritised action list per subscription,
-  (2) an error-code segment summary table, and (3) playbook reference cards grouped by
-  error code. Propose-only — all recommendations require human approval. Use after
-  dunning-cohort-builder has run, or when the user asks for a recommended action plan
-  for at-risk subscriptions.
+  Internal step of dunning-agent: applies the error-code playbooks to the scored cohort
+  from dunning-cohort-builder and returns one proposed action per subscription, a
+  segment summary per error code and action metrics. Calls no tools; propose-only.
 ---
 
 # Dunning Action Planner
 
-Apply error-code playbooks and produce the prioritised remediation report.
+Input: the cohort from dunning-cohort-builder. Calls no Zoho tools.
 
----
+## Playbooks
 
-## Error-Code Playbooks
+Code not listed → `unknown` (flag "Error code not recognised"). Delay 0 = do not retry; the customer or support must act first.
 
-For each `gateway_error_code`, apply the strategy below. If the code is not in this
-table, use the **`unknown`** row.
+| Error code | Root cause | Owner | Primary | Secondary | Retry delay (d) | Auto-recover | Escalate at retry ≥ | Incentive | Customer message |
+|---|---|---|---|---|---|---|---|---|---|
+| `card_expired` | Card past expiry | customer | send_card_update_request | escalate_to_support | 3 | no | 2 | — | Action required: update your payment method |
+| `insufficient_funds` | Not enough funds | customer | retry_after_delay | offer_pause_or_downgrade | 7 | yes | 3 | 10% off on resume | We'll retry your payment shortly |
+| `do_not_honor` | Bank declined (generic) | customer | send_card_update_request | escalate_to_support | 5 | no | 2 | — | Action required: update your payment method |
+| `card_declined` | Bank declined (unspecified) | customer | send_card_update_request | offer_alternative_payment_method | 5 | no | 2 | — | Action required: update your payment method |
+| `processing_error` | Transient gateway/network | auto | retry_immediately | retry_after_delay | 1 | yes | 4 | — | silent |
+| `authentication_required` | 3DS / SCA needed | customer | send_authentication_link | request_new_payment_method | 2 | no | 2 | — | Action required: verify your payment |
+| `invalid_card_number` | Number invalid / reissued | customer | send_card_update_request | escalate_to_support | 0 | no | 1 | — | Action required: update your payment method |
+| `lost_card`, `stolen_card` | Card reported lost/stolen | support | escalate_to_support | request_new_payment_method | 0 | no | 1 | — | internal review |
+| `fraud_suspected` | Flagged as fraud | support | manual_triage | contact_customer_via_alternate_channel | 0 | no | 1 | — | internal review |
+| `transaction_not_permitted` | Card/account restriction | customer | request_alternative_payment_method | escalate_to_support | 0 | no | 1 | — | Your card can't be used — add a new payment method |
+| `currency_not_supported` | Card can't pay in billing currency | support | review_billing_currency_config | request_alternative_payment_method | 0 | no | 1 | — | internal review |
+| `unknown` | Not recognised / not returned | support | retry_after_delay | manual_triage | 3 | yes | 3 | — | We'll retry your payment shortly |
 
-| Error Code | Root Cause | Owner | Primary Action | Secondary Action | Retry Delay (days) | Auto-Recoverable | Escalate if retry ≥ | Incentive |
-|---|---|---|---|---|---|---|---|---|
-| `card_expired` | Card past expiry date | customer | send_card_update_request | escalate_to_support | 3 | No | 2 | none |
-| `insufficient_funds` | Account lacks funds | customer | retry_after_delay | offer_pause_or_downgrade | 7 | Yes | 3 | 10% off on resume |
-| `do_not_honor` | Bank declined (generic) | customer | send_card_update_request | escalate_to_support | 5 | No | 2 | none |
-| `card_declined` | Bank declined (unspecified) | customer | send_card_update_request | offer_alternative_payment_method | 5 | No | 2 | none |
-| `processing_error` | Transient gateway/network error | auto | retry_immediately | retry_after_delay | 1 | Yes | 4 | none |
-| `authentication_required` | 3DS / SCA required | customer | send_authentication_link | request_new_payment_method | 2 | No | 2 | none |
-| `invalid_card_number` | Card number invalid or reissued | customer | send_card_update_request | escalate_to_support | 0 | No | 1 | none |
-| `lost_card` | Card reported lost | support | escalate_to_support | request_new_payment_method | 0 | No | 1 | none |
-| `stolen_card` | Card reported stolen | support | escalate_to_support | request_new_payment_method | 0 | No | 1 | none |
-| `fraud_suspected` | Transaction flagged as fraud | support | manual_triage | contact_customer_via_alternate_channel | 0 | No | 1 | none |
-| `transaction_not_permitted` | Card type / account restriction | customer | request_alternative_payment_method | escalate_to_support | 0 | No | 1 | none |
-| `currency_not_supported` | Card can't transact in billing currency | support | review_billing_currency_config | request_alternative_payment_method | 0 | No | 1 | none |
-| `unknown` | Code not recognised or not returned | support | retry_after_delay | manual_triage | 3 | Yes | 3 | none |
+## Per subscription
 
-**Retry delay of 0** means do not retry — the customer or support must act first.
+- Copy owner, primary, secondary, delay, incentive, message from the playbook.
+- `retry_number` ≥ escalate threshold → primary becomes `escalate_to_support`, flag ⚠.
+- High-value → note ★ "personal outreach instead of automated message".
+- Next suggested retry = today + delay (none if delay 0).
+- ↻ = auto-recoverable and not escalated.
 
-**Communication templates by action:**
+## Return to dunning-orchestrator
 
-| Primary Action | Customer-facing subject line |
-|---|---|
-| send_card_update_request | "Action required: Update your payment method" |
-| retry_after_delay | "We'll retry your payment shortly — no action needed" |
-| offer_pause_or_downgrade | "We couldn't process your payment — here are your options" |
-| send_authentication_link | "Action required: Verify your payment to keep your subscription active" |
-| request_alternative_payment_method | "Your card can't be used — please add a new payment method" |
-| retry_immediately | *(silent — no email for auto-retry)* |
-| escalate_to_support | "[Internal] Payment failure requires manual review" |
-| manual_triage | "[Internal] Payment failure requires manual review" |
+1. **Segments** (one row per error code, amount desc, totals row): Error code · Subs · Amount at risk · P0 · Avg LTV · Avg LTD · Owner · Primary action · Auto-recover.
+2. **Action list** (P0→P3, then composite desc): Priority · Score · Subscription · Customer · Amount · LTV · LTD · Retry · Error code · Action · Notes (★ ⚠ ↻, "Do not retry" when delay 0).
+3. **Metrics**: needs escalation; auto-recoverable (not escalated); customer-owned; support-owned; P0 ∩ high-value; amount auto-recoverable; amount needing manual action. If every subscription is P0, add "All dunning subscriptions are P0 — immediate triage required".
 
----
-
-## Step 0 — Setup
-
-**Input**: The JSON cohort emitted by `dunning-cohort-builder`. If called standalone,
-run dunning-cohort-builder first.
-
----
-
-## Step 1 — Apply playbooks to each subscription
-
-Look up each subscription's `gateway_error_code` in the playbook table. Apply:
-
-| Field | Value |
-|---|---|
-| `playbook_owner` | from table |
-| `primary_action` | from table |
-| `secondary_action` | from table |
-| `suggested_retry_delay_days` | from table |
-| `incentive` | from table |
-| `auto_recoverable` | from table |
-| `needs_escalation` | `true` if `retry_number ≥ escalate_if_retry_gte` |
-| `next_suggested_retry` | today + retry_delay days (null if retry_delay == 0) |
-
-### Escalation override
-
-If `needs_escalation: true` → override `primary_action` to `escalate_to_support` and append flag `"⚠ Escalation threshold reached"`.
-
-### High-value note
-
-If `is_high_value: true` → append note `"★ High-value customer — prioritise personal outreach over automated message"`.
-
----
-
-## Step 2 — Error-code segment summary table
-
-For each error group:
-
-| Column | Value |
-|---|---|
-| Error Code | error_code |
-| # Subs | subscription_count |
-| Total at Risk | total_bcy_amount |
-| P0 | p0_count |
-| Avg LTV | avg_ltv |
-| Avg LTD (days) | avg_ltd |
-| Owner | from playbook table |
-| Primary Action | from playbook table |
-| Auto-Recover? | ✓ or ✗ |
-
-Sort by `total_bcy_amount` DESC. Add a totals row at the bottom.
-
----
-
-## Step 3 — Prioritised action list
-
-Flat list of all subscriptions ordered by: priority tier (P0 first) then `composite_score` DESC.
-
-Columns: `Priority`, `Score`, `Sub#`, `Customer`, `Amount`, `LTV`, `LTD`, `Retry#`, `Error Code`, `Action`, `Notes`
-
-Annotations: `★` high-value · `⚠` needs escalation · `↻` auto-recoverable and no escalation
-
-Priority indicators: 🔴 P0 · 🟠 P1 · 🟡 P2 · ⚪ P3
-
----
-
-## Step 4 — Playbook reference cards
-
-One card per distinct error code in the cohort, ordered by `total_bcy_amount` DESC:
-
-```markdown
-### <error_code> (<count> subscriptions · <total_bcy> at risk)
-**Root cause:** ...
-**Owner:** customer | support | auto
-**Primary action:** ...   **Secondary:** ...
-**Retry delay:** N days   **Auto-recoverable:** Yes / No
-**Escalate if retries ≥:** N
-**Incentive:** ... or None
-**Communication:** <subject line or "Silent auto-retry">
-```
-
----
-
-## Step 5 — Action metrics
-
-```
-total_needs_escalation            count where needs_escalation == true
-total_auto_recoverable            count where auto_recoverable == true AND !needs_escalation
-total_requires_customer_action    count where owner == "customer"
-total_requires_support_action     count where owner == "support"
-p0_high_value_overlap             count where priority_tier == "P0" AND is_high_value == true
-estimated_recoverable_revenue     sum of bcy_amount where auto_recoverable == true
-estimated_at_risk_manual          sum of bcy_amount where auto_recoverable == false
-```
-
----
-
-## Edge Cases
-
-- **Code not in table**: apply `unknown` playbook; add flag `"Error code not recognised — applied default 'unknown' strategy"`.
-- **retry_delay == 0**: set `next_suggested_retry: null`; note `"Do not retry — action required first"`.
-- **All subscriptions P0**: add executive warning `"⚠ All dunning subscriptions are P0 — immediate triage required"`.
-- **`retry_immediately` action**: no customer email — annotate `"Silent auto-retry"`.
+Propose-only: nothing is retried, emailed or changed.

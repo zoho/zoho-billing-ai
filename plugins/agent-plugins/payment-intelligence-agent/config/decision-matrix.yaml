@@ -1,185 +1,83 @@
-# Payment Recovery Decision Matrix
-# Maps risk tier + failure type → recovery action and incentive
-# Edit thresholds and strategies here — no code changes needed
-#
-# Usage: Recovery Recommender applies this matrix at each run
-# All recommendations are propose-only (produce Markdown reports for human review)
+# Payment Prevention Decision Matrix
+# Maps card-expiry segments and payment-failure patterns -> prevention action.
+# Read by payment-intelligence-orchestrator (and its helpers) at each run.
+# Edit values here; no skill changes needed. All actions are proposals for human review.
+# Subscriptions already failing payment (in dunning) are handled by dunning-agent, not here.
 
 ---
-decision_matrix:
-  # LTV-based thresholds (Lifetime Value in dollars)
-  ltv_tiers:
-    high: 5000        # Customers with LTV >= $5000
-    medium: 1000      # Customers with LTV >= $1000
-    low: 0            # Customers with LTV < $1000
+prevention_matrix:
+  # Renewal amount (billing currency) at or above which a card case gets personal outreach
+  high_value_amount: 500
 
-  # LTD-based thresholds (Lifetime Duration in days)
-  ltd_tiers:
-    long_term: 365    # Customers active >= 1 year
-    standard: 90      # Customers active >= 3 months
-    new: 0            # Customers active < 3 months
+  # card-expiry-detector: one segment per card
+  card_expiry:
+    expired:              # card expired last month and not yet replaced
+      action: update_payment_method
+      message_template: notify_payment_update_required
+    fails_at_renewal:     # card expires before the subscription's next renewal date
+      action: request_card_update
+      message_template: notify_payment_update_required
+    expiring:             # card expires this or next month, renewal falls before expiry
+      action: remind_card_expiry
+      message_template: remind_card_expiry
 
-  # Recovery strategies by risk tier
-  # risk_tier: (critical | high | medium | low)
-  # See dunning-risk-assessor output for risk classifications
-  strategies:
-    critical:
-      # Critical: Customers at risk of losing within 7 days
-      success_probability: 0.30  # Expected recovery rate
-      actions:
-        card_expired:
-          primary: "update_payment_method"
-          incentive: "none"
-          message_template: "notify_payment_update_required"
-        insufficient_funds:
-          primary: "retry_with_delay"
-          incentive: "discount_5pct"
-          message_template: "notify_payment_failed"
-        gateway_declined:
-          primary: "manual_triage"
-          incentive: "none"
-          message_template: "escalate_to_support"
-        unknown:
-          primary: "manual_triage"
-          incentive: "none"
-          message_template: "escalate_to_support"
+  # payment-failure-analyzer: pattern thresholds
+  failure_patterns:
+    systemic_min_share_pct: 30   # a failure type or gateway with >= this share of failures is systemic
+    systemic_min_customers: 5    # ... or that affects >= this many customers
+    trend_change_pct: 20         # +/- change vs prior period that counts as increasing/decreasing
 
-    high:
-      # High: Customers at risk within 14 days
-      success_probability: 0.45
-      actions:
-        card_expired:
-          primary: "update_payment_method"
-          incentive: "none"
-          message_template: "notify_payment_update_required"
-        insufficient_funds:
-          primary: "pause_subscription"
-          incentive: "discount_10pct_on_resume"
-          message_template: "offer_pause_option"
-        gateway_declined:
-          primary: "retry_with_delay"
-          incentive: "discount_5pct"
-          message_template: "notify_payment_failed"
-        unknown:
-          primary: "retry_with_delay"
-          incentive: "discount_5pct"
-          message_template: "notify_payment_failed"
+    # Failure type: matched against the lowercased gateway error code/message (first match wins)
+    classification:
+      card_expired: [expired, expiry, invalid card, card number]
+      insufficient_funds: [insufficient, funds, limit exceeded, balance]
+      authentication: [authentication, 3d secure, 3ds, sca]
+      gateway_declined: [declined, do not honor, do_not_honor, gateway, fraud, processing]
+      # anything else -> unknown
 
-    medium:
-      # Medium: Customers at risk within 30 days
-      success_probability: 0.60
-      actions:
-        card_expired:
-          primary: "notify_payment_update"
-          incentive: "none"
-          message_template: "remind_card_expiry"
-        insufficient_funds:
-          primary: "downgrade_plan"
-          incentive: "discount_pro_bono_month"
-          message_template: "offer_downgrade"
-        gateway_declined:
-          primary: "retry_with_delay"
-          incentive: "none"
-          message_template: "notify_payment_failed"
-        unknown:
-          primary: "retry_with_delay"
-          incentive: "none"
-          message_template: "notify_payment_failed"
+    # Prevention action per failure type when the pattern is systemic or increasing
+    actions:
+      card_expired: enable_expiry_reminders
+      insufficient_funds: review_billing_dates
+      authentication: enable_authentication_flow
+      gateway_declined: review_gateway_setup
+      unknown: review_with_gateway_provider
 
-    low:
-      # Low: Customers with minor payment friction
-      success_probability: 0.75
-      actions:
-        card_expired:
-          primary: "remind_card_expiry"
-          incentive: "none"
-          message_template: "remind_card_expiry"
-        insufficient_funds:
-          primary: "notify_payment_failed"
-          incentive: "none"
-          message_template: "notify_payment_failed"
-        gateway_declined:
-          primary: "retry_with_delay"
-          incentive: "none"
-          message_template: "notify_payment_failed"
-        unknown:
-          primary: "monitor"
-          incentive: "none"
-          message_template: "monitor_only"
-
-  # Incentive definitions (tunable by risk/customer segment)
-  incentives:
-    discount_5pct:
-      amount: 0.05
-      duration_days: 30
-      description: "5% discount on next billing period"
-    discount_10pct:
-      amount: 0.10
-      duration_days: 30
-      description: "10% discount on next billing period"
-    discount_10pct_on_resume:
-      amount: 0.10
-      duration_days: 30
-      description: "10% discount when subscription resumes"
-    discount_pro_bono_month:
-      amount: 1.0
-      duration_days: 30
-      description: "One free month (100% discount)"
-
-  # Action definitions (propose-only — all outputs are recommendations for human review)
+  # Action definitions (all require human review)
   actions:
     update_payment_method:
-      description: "Customer should update their payment method"
-      urgency: "immediate"
+      description: "Ask the customer to add a new card before the next renewal"
+      urgency: immediate
       human_review: true
-    notify_payment_update_required:
-      description: "Send customer notification that payment method update is needed"
-      urgency: "immediate"
-      human_review: true
-    retry_with_delay:
-      description: "Retry payment after 3-5 days delay"
-      urgency: "high"
-      human_review: true
-    manual_triage:
-      description: "Escalate to support team for investigation"
-      urgency: "critical"
-      human_review: true
-    pause_subscription:
-      description: "Offer customer option to pause subscription temporarily"
-      urgency: "high"
-      human_review: true
-    offer_pause_option:
-      description: "Send customer notification offering pause option"
-      urgency: "high"
-      human_review: true
-    downgrade_plan:
-      description: "Recommend downgrading to lower-cost plan"
-      urgency: "medium"
-      human_review: true
-    offer_downgrade:
-      description: "Send customer offer to downgrade to lower-cost plan"
-      urgency: "medium"
-      human_review: true
-    notify_payment_failed:
-      description: "Notify customer that payment attempt failed"
-      urgency: "high"
+    request_card_update:
+      description: "Send a card-update request; the renewal will fail on the current card"
+      urgency: high
       human_review: true
     remind_card_expiry:
-      description: "Remind customer that card is expiring soon"
-      urgency: "medium"
+      description: "Remind the customer their card expires soon"
+      urgency: medium
       human_review: true
-    monitor:
-      description: "Continue monitoring subscription for payment issues"
-      urgency: "low"
-      human_review: false
-
-# Output format
-# All recommendations are proposal-only — produce Markdown reports for human review
-# Report includes:
-#   - Summary of findings (failed payments, at-risk subscriptions, etc.)
-#   - Risk segmentation table
-#   - Recommended actions per subscription
-#   - Success probability estimates
-#   - Suggested communication templates
-#
-# No direct modifications are made. All actions require human approval.
+    personal_outreach:
+      description: "Account owner contacts the customer directly (high-value card case)"
+      urgency: high
+      human_review: true
+    enable_expiry_reminders:
+      description: "Turn on or tighten automatic card-expiry reminder emails in Zoho Billing"
+      urgency: medium
+      human_review: true
+    review_billing_dates:
+      description: "Move renewals closer to customers' paydays or offer a smaller plan to repeat cases"
+      urgency: medium
+      human_review: true
+    enable_authentication_flow:
+      description: "Make sure 3DS/SCA authentication links are sent for renewals that need them"
+      urgency: high
+      human_review: true
+    review_gateway_setup:
+      description: "Check the gateway's settings and decline rules; consider a backup gateway"
+      urgency: high
+      human_review: true
+    review_with_gateway_provider:
+      description: "Raise the unexplained errors with the gateway provider"
+      urgency: medium
+      human_review: true

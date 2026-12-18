@@ -1,56 +1,54 @@
 ---
 name: card-expiry-detector
-description: Flags subscriptions with payment cards expiring within 30 days to enable proactive payment method updates. Propose-only output for human review.
+user-invocable: false
+description: >
+  Internal step of payment-intelligence-agent: lists cards that expired last month or
+  expire this or next month and segments each (expired, fails at renewal, expiring) for
+  payment-intelligence-orchestrator.
 ---
 
 # Card Expiry Detector
 
-Proactively identify customers whose payment cards are expiring soon.
+## Tools
 
-## What It Does
+| Tool | Read/Write | Step |
+|---|---|---|
+| `ZohoBilling_List_all_Organizations` | Read | 1 (only if no org given) |
+| `ZohoBilling_Get_Card_Expiry_Report` | Read | 2 |
 
-Scans card expiration dates in your Zoho Billing data and flags subscriptions at risk:
+## Calling Zoho Billing
 
-- **Expiring This Month** — card expires within the next 30 days
-- **Expired Last Month** — card already expired (high failure risk on next renewal)
-- **Expiring Next Month** — card expires in 30-60 days (advance notice)
+Tools are named `ZohoBilling_<Name>`; each JSON below is that tool's `arguments`.
 
-## The Output
+- If `ZohoMCP_executeTool` is available (Zoho Billing connector), call it with `{"body": {"service_name": "ZohoBilling", "tool_name": "<tool>", "arguments": <JSON>}}`.
+- Otherwise call the tool by name (custom Zoho MCP server; the client may add a prefix such as `mcp__<server>__`) with the same JSON.
+- If neither works for a tool in the Tools table, stop and name the missing tools. Never substitute another tool.
+- Load deferred tools with one ToolSearch call. Skip discovery (`ZohoMCP_listTools`, `ZohoMCP_getSchema`) except to fetch one tool's schema after a call is rejected for its arguments.
 
-A flagged customer table showing:
-- **Subscription Number** — Zoho ID
-- **Customer Name** — Customer identifier
-- **Card Type** — Visa, Mastercard, etc.
-- **Last Four Digits** — for customer identification
-- **Expiry Date** — when the card expires
-- **Days Until Expiry** — countdown to expiration
-- **Plan Renewal Date** — next scheduled billing date
-- **Risk Level** — high (renewal date < expiry date) or medium (time to update)
+## 1. Organization
 
-### Segmented by Urgency
+Use the `organization_id` from the orchestrator. Only if missing: call `ZohoBilling_List_all_Organizations` (no arguments); use the named org, else `is_default_org: true`; state its name and `mode` (test/live) in one line.
 
-- Expired cards first (immediate action needed)
-- Then expiring this month
-- Then expiring next month
+## 2. Fetch
 
-## Decision Matrix Integration
+Three calls side by side, `filter_by` = `Expired.LastMonth`, `Expiring.ThisMonth`, `Expiring.NextMonth`:
 
-The flagged customers from this detector feed into **Recovery Recommender**, which applies your decision matrix to recommend proactive outreach (e.g., "notify_payment_update_required" or "remind_card_expiry").
+```json
+{"query_params": {"organization_id": "<org>", "filter_by": "Expiring.ThisMonth", "page": 1, "per_page": 200, "response_option": 1}}
+```
 
-## Propose-Only Approach
+Rows in `card_expiry_reports[]`: `customer_name`, `email_id`, `subscription_number`, `plan_name`, `last_four_digits`, `expiry_month`, `expiry_year`, `next_renewal_date`, `amount`. Paginate while `page_context.has_more_page` is `true`.
 
-✓ **This skill identifies expiring cards and flags them**
-✗ **This skill never:**
-  - Sends emails to customers
-  - Suspends subscriptions automatically
-  - Deletes payment methods
-  - Modifies subscription status
+## 3. Segment
 
-All flagged customers are presented as data for human review and action planning.
+Expiry date = last day of `expiry_month`/`expiry_year`. Segment (names from `config/decision-matrix.yaml` → `prevention_matrix.card_expiry`):
 
-## Common Invocations
+- `expired` — from `Expired.LastMonth`.
+- `fails_at_renewal` — `next_renewal_date` is after the expiry date.
+- `expiring` — everything else.
 
-- *"Check for cards expiring soon"*
-- *"Show me which customers need payment method updates"*
-- *"Flag cards expiring in the next 30 days"*
-- *"Which subscriptions are at risk due to card expiry?"*
+Mark high-value where `amount` ≥ `prevention_matrix.high_value_amount`.
+
+## Return
+
+Rows with segment, days until expiry (negative if expired), high-value flag; counts and amount per segment. Show cards only as `•••• <last_four_digits>`. Empty → "No cards expired last month or expire this or next month."

@@ -1,206 +1,54 @@
 ---
 name: dunning-orchestrator
-description: >
-  Top-level entry point for the dunning agent. Runs the full dunning analysis pipeline
-  end-to-end: fetches and scores the dunning cohort (dunning-cohort-builder), applies
-  error-code playbooks to produce prioritised actions (dunning-action-planner), then
-  synthesises everything into a single Markdown report with an executive summary, error-
-  code segment table, prioritised action list, and playbook reference. Propose-only —
-  never calls mutating endpoints. Use for any request that asks to "analyse dunning",
-  "show dunning report", "what subscriptions are at risk", "prioritise dunning actions",
-  or "dunning pipeline overview".
+description: >-
+  Subscriptions failing payment now: scores each, ranks P0-P3, groups by error code and
+  proposes one action each. Use for "dunning report", "which subscriptions are in
+  dunning", "prioritise dunning". Propose-only. Not for preventing failures (use
+  payment-intelligence-agent) or one customer's failure (use
+  /billing-skills:payment-failure-diagnosis).
 ---
 
 # Dunning Orchestrator
 
-Run the full dunning analysis pipeline and produce the complete action report.
+**Running steps**: run each step that names another skill as that skill, with the Skill tool and its full name (`dunning-agent:dunning-action-planner`, `dunning-agent:dunning-cohort-builder`), not by reading its file or doing its work here.
 
----
+## Tools
 
-## Step 0 — Setup
+| Tool | Read/Write | Step |
+|---|---|---|
+| `ZohoBilling_List_all_Organizations` | Read | 1 |
 
-**Date scope**: Default to `RetryDate.ThisMonth`. Accept overrides from the user
-(e.g. "this week", "last month", a custom date range).
+The dunning report is read only by dunning-cohort-builder; do not call it here.
 
-Announce before starting:
-> "Running dunning analysis for **this month**. I'll fetch and score all at-risk
-> subscriptions, group them by gateway error, and produce a prioritised action report."
+## Calling Zoho Billing
 
----
+Tools are named `ZohoBilling_<Name>`; each JSON below is that tool's `arguments`.
 
-## Step 1 — Build the dunning cohort
+- If `ZohoMCP_executeTool` is available (Zoho Billing connector), call it with `{"body": {"service_name": "ZohoBilling", "tool_name": "<tool>", "arguments": <JSON>}}`.
+- Otherwise call the tool by name (custom Zoho MCP server; the client may add a prefix such as `mcp__<server>__`) with the same JSON.
+- If neither works for a tool in the Tools table, stop and name the missing tools. Never substitute another tool.
+- Load deferred tools with one ToolSearch call. Skip discovery (`ZohoMCP_listTools`, `ZohoMCP_getSchema`) except to fetch one tool's schema after a call is rejected for its arguments.
 
-Follow the **dunning-cohort-builder** skill exactly.
+## Steps
 
-Pass the resulting JSON cohort (Step 5 output contract) to Step 2. Do not render
-output yet — hold it for the final report.
+1. **Organization**: call `ZohoBilling_List_all_Organizations` (no arguments) unless the user gave an id; use the named org, else `is_default_org: true`; state its name and `mode` (test/live) in one line. Period: `RetryDate.ThisMonth` unless the user names another.
+2. Run **dunning-cohort-builder** with that org and period. Empty cohort → "No subscriptions in dunning for <period>." and stop.
+3. Run **dunning-action-planner** on the cohort.
+4. Render the report below from their outputs only.
 
-If the cohort is empty:
-> "No subscriptions currently in dunning for the selected period. All clear!"
-> Stop here — do not proceed to Step 2.
-
----
-
-## Step 2 — Apply playbooks and plan actions
-
-Follow the **dunning-action-planner** skill exactly, using the cohort from Step 1.
-
-Hold the action planner output (Step 5 output contract) for the final report.
-
----
-
-## Step 3 — Render the Dunning Action Report
-
-Assemble all sections into a single Markdown document.
-
----
-
-### SECTION 1 — Executive Summary
+## Report
 
 ```markdown
-# Dunning Action Report
-**Period:** <date_filter>   **Generated:** <today's date>
-
-## Executive Summary
-
-| Metric | Value |
-|---|---|
-| Subscriptions in dunning | <total_subscriptions> |
-| Total revenue at risk | <total_bcy_at_risk> |
-| 🔴 P0 Emergency | <p0_count> |
-| 🟠 P1 High | <p1_count> |
-| 🟡 P2 Medium | <p2_count> |
-| ⚪ P3 Low | <p3_count> |
-| ★ High-value customers at risk | <high_value_at_risk> |
-| P0 × High-value overlap | <p0_high_value_overlap> |
-| Needs escalation to support | <total_needs_escalation> |
-| Auto-recoverable (retry eligible) | <total_auto_recoverable> |
-| Estimated recoverable revenue | <estimated_recoverable_revenue> |
-| Dominant error code | <dominant_error_code> (<dominant_error_pct>% of subscriptions) |
+# Dunning Action Report — <org> · <period> · <today>
 ```
 
-**Narrative** (2–4 sentences): Summarise the most important signal — e.g. "Card-expired
-failures make up the majority of P0s this month, concentrated in high-LTV customers.
-12 subscriptions need immediate escalation; 8 of those are high-value." Keep it direct
-and actionable.
+1. **Summary** table: subscriptions in dunning · amount at risk · P0/P1/P2/P3 · high-value at risk · P0 ∩ high-value · needs escalation · auto-recoverable (count and amount) · dominant error code (%). Then 2–3 sentences on the strongest signal.
+2. **Error-code segments** (from the planner).
+3. **Action list** (from the planner; all rows; past 50 rows suggest filtering by tier or error code).
+4. **Playbooks in play**: one line per error code present — root cause · owner · primary → secondary · retry delay · escalate threshold · message.
+5. **Next steps** for review: Today (P0) · within 48 h (P1) · within 5 business days (P2) · monitor (P3, count only unless ≤ 5). Per action group: action, subscriptions, amount.
+6. Footer: "Score = 35% amount · 30% LTV · 20% lifetime · 15% retries."
 
----
+## Propose-only
 
-### SECTION 2 — Error-Code Segment Table
-
-```markdown
-## Error-Code Segments
-
-| Error Code | # Subs | Total at Risk | P0 | Avg LTV | Avg LTD (days) | Owner | Primary Action | Auto-Recover? |
-|---|---|---|---|---|---|---|---|---|
-| card_expired | N | $X | N | $X | N | customer | send_card_update_request | ✗ |
-| insufficient_funds | ... | ... |
-...
-| **TOTAL** | **N** | **$X** | **N** | | | | | |
-```
-
-> ★ marks rows where `high_value_count > 0`  
-> ⚠ marks rows where `p0_count > 0`
-
----
-
-### SECTION 3 — Prioritised Action List
-
-```markdown
-## Prioritised Action List
-
-> Sorted by priority tier (P0 → P3), then by composite score (highest first).
-> ★ = High-value customer   ⚠ = Escalation needed   ↻ = Auto-retry eligible
-
-| Priority | Score | Subscription | Customer | Amount | LTV | LTD | Retry # | Error Code | Action | Notes |
-|---|---|---|---|---|---|---|---|---|---|---|
-| 🔴 P0 | 87.4 | SUB-001234 | Acme Corp ★⚠ | $1,200 | $24,000 | 730d | 3 | card_expired | escalate_to_support | Escalation threshold reached |
-| 🔴 P0 | 76.1 | SUB-002345 | Beta LLC ★ | $950 | $18,500 | 412d | 2 | do_not_honor | send_card_update_request | High-value: personal outreach |
-...
-```
-
-Render all subscriptions (no truncation). If > 50 rows, add a note:
-> "Showing all <n> subscriptions. Filter by error code or priority tier to narrow the view."
-
----
-
-### SECTION 4 — Error-Code Playbook Cards
-
-```markdown
-## Playbook Reference
-
-> These are the recommended remediation strategies for each error code present in your
-> current dunning pipeline. Strategies are configured in `config/dunning-matrix.yaml`.
-```
-
-Emit one playbook card per distinct error code in the cohort (from action-planner Step 4).
-Order by `total_bcy_amount` DESC.
-
----
-
-### SECTION 5 — Recommended Next Steps
-
-```markdown
-## Recommended Next Steps
-
-The following actions are proposed for human review. No changes have been made.
-
-### Immediate (Today — P0 Emergency)
-<list P0 subscriptions requiring escalation or customer contact, grouped by action>
-
-### Within 48 Hours (P1 High)
-<list P1 subscriptions>
-
-### Within 5 Business Days (P2 Medium)
-<list P2 subscriptions>
-
-### Monitor (P3 Low)
-<count of P3 subscriptions — individual listing only if ≤ 5>
-```
-
-For each action group, state: action name, how many subscriptions, total BCY at risk.
-
----
-
-### SECTION 6 — Scoring Reference
-
-```markdown
-## Scoring Weights Used
-
-| Component | Weight |
-|---|---|
-| Amount at risk | 35% |
-| LTV | 30% |
-| Lifetime duration | 20% |
-| Retry count | 15% |
-
-_Priority tiers, customer thresholds, and error-code playbooks are defined inline
-in the `dunning-cohort-builder` and `dunning-action-planner` skill files._
-```
-
----
-
-## Propose-Only Guarantee
-
-✓ This report identifies at-risk subscriptions, scores and ranks them, and recommends actions.
-
-✗ This agent never:
-  - Applies retries automatically
-  - Cancels or modifies subscriptions
-  - Sends emails or notifications
-  - Applies discounts or coupons
-  - Changes any customer or payment data
-
-All findings are for human review. Every recommended action requires explicit human approval.
-
----
-
-## Common Invocations
-
-- *"Show me the dunning report"*
-- *"Which subscriptions are at risk right now?"*
-- *"Prioritise the dunning pipeline by LTV"*
-- *"What are the most common gateway errors in dunning?"*
-- *"Who are my P0 dunning customers this month?"*
-- *"Which high-value customers are in dunning?"*
-- *"Give me the full dunning action plan"*
+Never retries payments, cancels or changes subscriptions, sends emails or applies discounts. Every action needs explicit human approval and is done in Zoho Billing by a person.

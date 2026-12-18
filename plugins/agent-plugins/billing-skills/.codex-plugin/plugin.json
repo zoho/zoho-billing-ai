@@ -1,14 +1,30 @@
 {
   "name": "billing-skills",
-  "version": "0.1.0",
-  "description": "22 standalone skills for Zoho Billing — MRR/ARR/NRR analytics, AR collections, invoice investigation, churn analysis, trial monitoring, payment failure diagnosis, and more. Each skill is a single-task workflow invoked directly as /billing-skills:skill-name.",
+  "version": "2.0.0",
+  "description": "18 single-job skills for Zoho Billing — business snapshot, MRR/ARR/NRR, churn reasons, at-risk customers, trials, renewals, quotes, refunds, revenue recognition, bad debt, invoice and subscription lookups, catalog and project alerts. Each skill is invoked directly as /billing-skills:skill-name.",
   "author": {
     "name": "Zoho Billing"
   },
   "keywords": [
-    "zoho-billing", "mrr", "arr", "nrr", "churn", "collections", "invoices",
-    "dunning", "trials", "payment-failure", "refunds", "revenue-recognition",
-    "expansion", "quotes", "analytics", "skills"
+    "zoho-billing",
+    "mrr",
+    "arr",
+    "nrr",
+    "churn",
+    "collections",
+    "invoices",
+    "dunning",
+    "trials",
+    "payment-failure",
+    "refunds",
+    "revenue-recognition",
+    "expansion",
+    "quotes",
+    "analytics",
+    "skills",
+    "business-performance",
+    "project-alerts",
+    "at-risk-customers"
   ],
   "repository": "https://github.com/zoho/zoho-billing-ai"
 }

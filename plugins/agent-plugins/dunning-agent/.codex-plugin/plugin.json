@@ -1,10 +1,19 @@
 {
   "name": "dunning-agent",
-  "version": "0.1.0",
-  "description": "Proactively prevent involuntary churn by analysing subscriptions currently in dunning, grouping them by gateway error code, scoring each by revenue at risk, customer LTV, lifetime duration, and retry count, and producing a prioritised action report with error-code-specific remediation playbooks for human review.",
+  "version": "2.0.0",
+  "description": "Work the subscriptions failing payment now in Zoho Billing: scores the dunning cohort by revenue at risk, groups it by gateway error code and proposes an action per subscription for your approval. To prevent future failures, use payment-intelligence-agent.",
   "author": {
     "name": "Zoho Billing"
   },
-  "keywords": ["zoho-billing", "dunning", "payment-failure", "involuntary-churn", "gateway-error", "ltv", "priority", "recovery"],
+  "keywords": [
+    "zoho-billing",
+    "dunning",
+    "payment-failure",
+    "involuntary-churn",
+    "gateway-error",
+    "ltv",
+    "priority",
+    "recovery"
+  ],
   "repository": "https://github.com/zoho/zoho-billing-ai"
 }

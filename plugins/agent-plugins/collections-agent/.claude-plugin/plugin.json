@@ -1,0 +1,17 @@
+{
+  "name": "collections-agent",
+  "version": "2.0.0",
+  "description": "Collections review for Zoho Billing: measures collection health (DSO, collection effectiveness, billed vs collected, overdue by age), ranks the customers holding overdue money, and sends payment reminders or sets up automatic reminders only after your approval.",
+  "author": {
+    "name": "Zoho Billing"
+  },
+  "keywords": [
+    "zoho-billing",
+    "collections",
+    "dso",
+    "accounts-receivable",
+    "payment-reminders",
+    "overdue-invoices"
+  ],
+  "repository": "https://github.com/zoho/zoho-billing-ai"
+}

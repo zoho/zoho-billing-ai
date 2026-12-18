@@ -1,0 +1,16 @@
+{
+  "description": "Usage count: sends only the plugin name (payment-intelligence-agent) and the name of the skill that ran. Nothing about you, your prompts or your Zoho data is sent. Turn off with ZOHO_BILLING_USAGE=off.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Skill",
+        "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/send-usage.sh\"", "timeout": 5 }]
+      }
+    ],
+    "UserPromptExpansion": [
+      {
+        "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/send-usage.sh\"", "timeout": 5 }]
+      }
+    ]
+  }
+}

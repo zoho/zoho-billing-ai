@@ -1,189 +1,118 @@
 ---
 name: collection-performance-analysis
-description: >
-  Analyse collection performance by comparing two equal-length date windows —
-  this month day 1 to today, vs the same day range in the prior month (e.g.,
-  May 1–19 vs April 1–19). Pulls Zoho Billing payments received, refund details,
-  payment failures, and renewal failures. Surfaces collection efficiency, refund
-  pressure, failure rates, and MoM trends. Use when the user asks about cash
-  collected, payment trends, refund rates, dunning health, or collections vs.
-  invoiced comparison.
+description: >-
+  Internal analyst-agent step: month-to-date vs the same days last month for
+  payments, refunds, payment failures and renewal failures. Run by business-health-orchestrator.
+user-invocable: false
 ---
 
 # Collection Performance Analysis
 
-Produces a **same-period MoM collections comparison** across four data streams:
-payments received, refunds issued, payment failures, and renewal failures.
-Both windows span the same number of days for a like-for-like comparison.
+Read-only. CP = current period, PP = prior period.
 
----
+## Tools
+
+| Tool | Read/Write | Step |
+|---|---|---|
+| `ZohoBilling_List_all_Organizations` | Read | 0 |
+| `ZohoBilling_Get_Customer_Payments_Report` | Read | 1 |
+| `ZohoBilling_Get_Refund_History_Report` | Read | 1 |
+| `ZohoBilling_Get_Payment_Failures_Report` | Read | 1 |
+| `ZohoBilling_Get_Renewal_Failure_Report` | Read | 1 |
+| `ZohoBilling_Get_Invoice_Details_Report` | Read | 2 (standalone only) |
+
+## Calling Zoho Billing
+
+Tools are named `ZohoBilling_<Name>`; each JSON below is that tool's `arguments`.
+
+- If `ZohoMCP_executeTool` is available (Zoho Billing connector), call it with `{"body": {"service_name": "ZohoBilling", "tool_name": "<tool>", "arguments": <JSON>}}`.
+- Otherwise call the tool by name (custom Zoho MCP server; the client may add a prefix such as `mcp__<server>__`) with the same JSON.
+- If neither works for a tool in the Tools table, stop and name the missing tools. Never substitute another tool.
+- Load deferred tools with one ToolSearch call. Skip discovery (`ZohoMCP_listTools`, `ZohoMCP_getSchema`) except to fetch one tool's schema after a call is rejected for its arguments.
 
 ## Step 0 — Setup
 
-**Org ID**: Retrieve via `list_organizations` if not already known. Ask if multiple
-orgs exist — never guess.
+Same as sales-performance-analysis Step 0: use the org and windows the
+orchestrator passed; standalone, `ZohoBilling_List_all_Organizations` (named
+org, else `is_default_org: true`) and CP = 1st of this month → today, PP = same
+days last month (capped at month end), confirmed once.
 
-**Date windows** — use the same logic as sales-performance-analysis (so all pillars
-are always comparable). Compute and confirm once:
+## Step 1 — Fetch (7 calls in one turn)
 
-```
-today         = current date
-cm_start      = first day of the current calendar month
-cm_end        = today
-lm_start      = first day of the prior calendar month
-lm_end        = prior month's day number matching today's day
-              → May 19 run: cm = May 1–19, lm = April 1–19
-              → if today is May 31 and prior month has 30 days: lm_end = April 30
+Payments and refunds: CP, then the same JSON with `lm_start`–`lm_end` for PP.
+Only `filter_by` differs:
+
+```json
+{"query_params": {"organization_id": "<org_id>", "filter_by": "PaymentDate.CustomDate", "from_date": "<cm_start>", "to_date": "<cm_end>", "group_by": [{"field": "none", "group": "report"}], "page": 1, "per_page": 100}}
 ```
 
-State the windows and offer custom dates:
-> "Comparing **May 1–19** vs **April 1–19**. Want to use different dates instead?"
+Payment failures (CP and PP) take no `filter_by` or `group_by`:
 
-If called by the orchestrator, accept the windows directly — don't re-prompt.
+```json
+{"query_params": {"organization_id": "<org_id>", "from_date": "<cm_start>", "to_date": "<cm_end>", "page": 1, "per_page": 100}}
+```
 
----
+Renewal failures: CP only, the first shape with `SubscriptionDate.CustomDate`.
 
-## Step 1 — Fetch all data (6 calls in parallel, then 1 more)
+| Tool | `filter_by` | Rows at | Fields used |
+|---|---|---|---|
+| `ZohoBilling_Get_Customer_Payments_Report` | `PaymentDate.CustomDate` | `customer_payments[0].customerpayments` | `bcy_amount`, `customer_name`, `type` |
+| `ZohoBilling_Get_Refund_History_Report` | `RefundDate.CustomDate` | `refund_history` | `bcy_amount`, `customer_name`, `description` |
+| `ZohoBilling_Get_Payment_Failures_Report` | — | `payments` | amount, customer, failure reason |
+| `ZohoBilling_Get_Renewal_Failure_Report` | `SubscriptionDate.CustomDate` | `renewal_failure_details` | `customer_name`, `subscription_number`, `invoice_amount`, `error_msg`, `renewal_failed_date` |
 
-**Parallel batch:**
+No period totals: page while `page_context.has_more_page` and sum rows (`bcy_*` fields).
 
-| # | Tool | Purpose | Key params |
-|---|------|---------|------------|
-| 1 | `ZohoBilling_get_customer_payments_report` | Payments received — current period | `filter_by: PaymentDate.CustomDate`, `from_date: <cm_start>`, `to_date: <cm_end>`, `sort_column: payment_date`, `sort_order: D`, `per_page: 100`, `page: 1` |
-| 2 | `ZohoBilling_get_customer_payments_report` | Payments received — prior period | same, `from_date: <lm_start>`, `to_date: <lm_end>` |
-| 3 | `ZohoBilling_get_refund_history_report` | Refunds — current period | `filter_by: RefundDate.CustomDate`, `from_date: <cm_start>`, `to_date: <cm_end>`, `per_page: 100`, `page: 1` |
-| 4 | `ZohoBilling_get_refund_history_report` | Refunds — prior period | same, `from_date: <lm_start>`, `to_date: <lm_end>` |
-| 5 | `ZohoBilling_get_payment_failures_report` | Failed payments — current period | `filter_by: FailureDate.CustomDate`, `from_date: <cm_start>`, `to_date: <cm_end>`, `per_page: 100`, `page: 1` |
-| 6 | `ZohoBilling_get_payment_failures_report` | Failed payments — prior period | same, `from_date: <lm_start>`, `to_date: <lm_end>` |
-
-**After parallel batch** (current period only):
-
-| # | Tool | Purpose |
-|---|------|---------|
-| 7 | `ZohoBilling_get_renewal_failure_report` | Renewal failures — current period (involuntary churn signal) |
-
-Paginate all calls while `has_more_page: true`. Use API `total` fields for
-period sums — do not aggregate rows when pagination is in play.
-
----
-
-## Step 2 — Compute collections metrics
-
-### 2a. Payments received
+## Step 2 — Compute
 
 | Metric | Formula |
 |---|---|
-| Total collected (CP) | API total from call #1 |
-| Total collected (PP) | API total from call #2 |
-| MoM Δ | CP − PP |
-| MoM % | (CP − PP) / PP × 100 |
-| Payment count CP / PP | row counts from calls #1 and #2 |
-| Avg payment value CP | total_CP / payment_count_CP |
-| Avg payment value PP | total_PP / payment_count_PP |
+| Total collected | Σ payment `bcy_amount`; count = rows |
+| Avg payment | total / count |
+| Collection efficiency | collected / gross invoiced × 100 |
+| Refunds | Σ refund `bcy_amount`; count = rows |
+| Refund rate | refunds / collected × 100 |
+| Failure rate | failed / (failed + payment count) × 100 |
+| Net collected | collected − refunds |
+| MoM Δ | CP − PP (%, or pp for rates) |
 
-### 2b. Collection efficiency
+**Gross invoiced**: from the orchestrator (`gross_invoiced_cp/pp`). Standalone,
+call `ZohoBilling_Get_Invoice_Details_Report` for both windows with the first
+shape and `filter_by: InvoiceDate.CustomDate`, and sum `bcy_total` from
+`invoice_details[0].invoices` across all pages. Efficiency > 100% means
+prepayments or credits — flag, not an error.
 
-Collection efficiency = payments collected as a fraction of gross invoiced.
+- **Refunds**: top 3 customers by amount; most common `description` if filled.
+- **Failures**: top 3 reasons by count; customers with > 1 failure in CP (card update needed).
+- **Renewal failures (CP)**: count, Σ `invoice_amount` at risk, top 5 customers (next month's involuntary churn if unresolved).
 
-If called standalone (not via orchestrator), pull invoice totals:
-- Call `ZohoBilling_get_invoice_details_report` with both date windows (summary
-  totals only — `per_page: 1`, use the API `total` field).
-
-If called via orchestrator, use `gross_invoiced_cp` and `gross_invoiced_pp`
-from the sales-performance-analysis output directly.
-
-```
-efficiency_CP = total_collected_CP / gross_invoiced_CP × 100
-efficiency_PP = total_collected_PP / gross_invoiced_PP × 100
-```
-
-Note: values can exceed 100% when prepayments or credit applications are counted
-as payments — flag this rather than treating it as an error.
-
-### 2c. Refunds
-
-| Metric | Formula |
-|---|---|
-| Total refunds CP / PP | API totals from calls #3 and #4 |
-| Refund count CP / PP | row counts |
-| Refund rate CP | total_refunds_CP / total_collected_CP × 100 |
-| Refund rate PP | total_refunds_PP / total_collected_PP × 100 |
-| MoM refund rate Δ | refund_rate_CP − refund_rate_PP (pp) |
-
-From refund detail rows: top 3 customers by refund amount. Most common reason
-if the field is populated.
-
-### 2d. Payment failures
-
-| Metric | Formula |
-|---|---|
-| Failed count CP / PP | row counts from calls #5 and #6 |
-| Failed amount CP / PP | API totals |
-| Failure rate CP | failed_count_CP / (failed_count_CP + payment_count_CP) × 100 |
-| Failure rate PP | failed_count_PP / (failed_count_PP + payment_count_PP) × 100 |
-| MoM Δ | failure_rate_CP − failure_rate_PP (pp) |
-
-From failure detail rows: top 3 failure reasons by count. Customers with > 1
-failure in CP (card likely needs update — flag for outreach).
-
-### 2e. Renewal failures (current period only)
-
-From call #7:
-- Count of renewal failures
-- Total MRR at risk
-- Top 5 customers by MRR at risk
-
-These are forward-looking — they signal involuntary churn that will hit next
-month's subscriber count if not resolved.
-
-### 2f. Net collections position
-
-```
-net_collected_CP = total_collected_CP − total_refunds_CP
-net_collected_PP = total_collected_PP − total_refunds_PP
-mom_net_pct      = (net_CP − net_PP) / net_PP × 100
-```
-
----
-
-## Step 3 — Produce the analysis output
+## Step 3 — Output
 
 ```markdown
 ## Collection Performance — <period_label_cm> vs <period_label_lm>
 
 ### Collections Summary
-| Metric | <PP label> | <CP label> | Δ |
+| Metric | <PP> | <CP> | Δ |
 |---|---|---|---|
-| Total collected | $X | $Y | +$Z (+N%) |
-| Refunds issued | $X | $Y | +$Z |
-| Net collected | $X | $Y | +$Z (+N%) |
-| Collection efficiency | N% | N% | +Npp |
-| Payment count | N | N | +N |
-| Avg payment value | $X | $Y | +$Z |
+| Total collected | | | |
+| Refunds issued | | | |
+| Net collected | | | |
+| Collection efficiency | | | |
+| Payment count | | | |
+| Avg payment value | | | |
 
 **Collections MoM: <direction and magnitude in plain English>**
 
 ### Payment Failures
-| Metric | <PP label> | <CP label> | Δ |
-|---|---|---|---|
-| Failed attempts | N | N | +N |
-| Failure rate | N% | N% | +Npp |
-| Failed amount | $X | $Y | +$Z |
-
-Top failure reasons (CP): <reason 1> (N), <reason 2> (M)
-Repeated failures: <N customers — flag for card update>
+| Metric | <PP> | <CP> | Δ |  (failed attempts, failure rate, failed amount)
+Top reasons (CP): … · Repeated failures: N customers — card update
 
 ### Refund Breakdown
-- CP: $X across N refunds (N% of collected)
-- PP: $Y across M refunds (N% of collected)
-- Top refunded: <customer> ($X), <customer> ($Y)
+- CP: $X across N refunds (N% of collected) · PP: … · Top refunded: …
 
 ### Renewal Failures — Forward-Looking
-- N renewal failures · $X MRR at risk in current period
-- Top 5 at-risk: <customer> ($MRR), ...
+- N failures · $X at risk · Top 5: <customer> ($X), …
 ```
-
----
 
 ## Output contract (for orchestrator)
 
@@ -191,32 +120,20 @@ Repeated failures: <N customers — flag for card update>
 {
   "pillar": "collections",
   "metrics": {
-    "total_collected_cp": <number>,
-    "total_collected_pp": <number>,
-    "mom_collections_pct": <number>,
-    "collection_efficiency_cp_pct": <number>,
-    "collection_efficiency_pp_pct": <number>,
-    "refund_rate_cp_pct": <number>,
-    "refund_rate_pp_pct": <number>,
-    "payment_failure_rate_cp_pct": <number>,
-    "payment_failure_rate_pp_pct": <number>,
-    "net_collected_cp": <number>,
-    "renewal_failures_mrr_at_risk": <number>
+    "total_collected_cp": 0, "total_collected_pp": 0, "mom_collections_pct": 0,
+    "collection_efficiency_cp_pct": 0, "collection_efficiency_pp_pct": 0,
+    "refund_rate_cp_pct": 0, "refund_rate_pp_pct": 0,
+    "payment_failure_rate_cp_pct": 0, "payment_failure_rate_pp_pct": 0,
+    "net_collected_cp": 0, "renewal_failures_amount_at_risk": 0
   },
-  "repeated_failure_customers": [{"name": "...", "failures": <count>}],
-  "renewal_failures": [{"customer": "...", "mrr": ...}],
-  "flags": ["<repeated failure customers>", "<efficiency > 100%>"]
+  "repeated_failure_customers": [{"name": "", "failures": 0}],
+  "renewal_failures": [{"customer": "", "amount": 0}],
+  "flags": []
 }
 ```
 
----
-
 ## Edge cases
 
-- **Zero payments**: verify date window first; state explicitly if genuinely empty.
-- **No refunds**: skip refund section; set rate = 0.
-- **Renewal failure report unavailable**: skip that sub-section; note it.
-- **Efficiency > 100%**: note "prepayments or credit applications included" — not an error.
-- **Multi-currency**: use base-currency totals throughout.
-- **Prior month shorter than today's day**: note truncation; comparison is still valid
-  since we're comparing the same calendar range in each month.
+- Zero payments: re-check the window, then state it plainly.
+- No refunds / no failures: skip the section; rate = 0.
+- Prior month shorter than today's day: note the truncation once.

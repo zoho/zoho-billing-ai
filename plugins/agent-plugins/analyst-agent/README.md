@@ -1,79 +1,24 @@
 # Analyst Agent
 
-Full-spectrum business analyst for Zoho Billing. Runs three parallel analysis
-tracks and synthesises them into a single business-health scorecard.
+> **Kept for existing installs.** New users should install [zoho-billing](../zoho-billing/README.md) instead: its [`business-performance`](../zoho-billing/skills/business-performance/SKILL.md) skill covers everything this agent does. Don't install both, or Claude answers every request twice.
 
-## What it does
+Full-spectrum business analyst for Zoho Billing. Runs three parallel analysis tracks — Sales Performance (invoices, credit notes, item/plan mix), Collection Performance (payments received, refunds, failure rates), and Subscription Growth (MRR, churn, activations by product and country) — then synthesises them into a single business-health scorecard. Read-only; produces Markdown reports for human review.
 
-| Skill | Data sources | Output |
-|---|---|---|
-| **Sales Performance** | Invoice details, credit notes, sales by item, sales by plan | Revenue trend, top items/plans, credit-note pressure, MoM delta |
-| **Collection Performance** | Payments received, refund history, payment failures, renewal failures | Collection efficiency, refund rate, failure rate, cash-at-risk |
-| **Subscription Growth** | Subscriptions summary, MRR, activations, product/country breakdown | MRR trajectory, churn rate, net growth, geo/product mix |
-| **Business Health Orchestrator** | All three pillars combined | Overall scorecard, cross-pillar insights, executive narrative, recommended actions |
-
-All skills are **read-only** — no mutating API calls, no automated actions.
-Every output is a Markdown report for human review.
-
-## Skills
-
-```
-skills/
-  sales-performance-analysis/      # Invoice + credit note + item/plan analysis
-  collection-performance-analysis/ # Payments + refunds + failure rates
-  subscription-growth-analysis/    # MRR + churn + activations by product/country
-  business-health-orchestrator/    # Full pipeline → Business Health Report
-```
-
-## Config
-
-`config/analyst-thresholds.yaml` defines what "healthy", "watch", and "at risk"
-mean for each metric. Edit this file to tune the agent to your business — no
-code changes required.
-
-Key threshold groups:
-- `revenue` — MoM growth, credit note ratio, item concentration
-- `collections` — efficiency %, refund rate, failure rate
-- `subscriptions` — MRR growth, churn rate, net growth, concentration
-
-## Report output
-
-Reports are written to:
-```
-analysis-runs/<YYYY-MM-DD>/business-health-report.md
-```
-
-The orchestrator will not overwrite an existing report without asking.
-
-## Usage
-
-### Run the full analysis
-> "Run a full business health analysis"
-> "How is the business doing this month?"
-> "Monthly business review"
-
-### Run individual pillars
-> "Analyse sales performance this month"
-> "Show me collection performance vs last month"
-> "Subscription growth analysis"
-
-### Use specific skills standalone
-Each skill can be invoked independently — useful for ad hoc questions about
-a single pillar without triggering the full pipeline.
-
-## Installation
-
-**Cowork** — Settings → Plugins → Add plugin → paste this repo URL → select `analyst-agent`.
-
-**Claude Code:**
-```bash
-claude plugin install analyst-agent@zoho-billing-ai
-```
-
-## Required environment variables
-
-| Variable | Description |
+| Skill | Role |
 |---|---|
-| `ZOHO_BILLING_ORG_ID` | Your Zoho Billing Organisation ID |
-| `ZOHO_BILLING_OAUTH_TOKEN` | OAuth token with `ZohoSubscriptions.reports.READ` scope |
-| `ZOHO_DOMAIN` | Data-centre domain — `zoho.com` (default) or `zoho.in` |
+| `business-health-orchestrator` | entry point |
+| `collection-performance-analysis` | internal step |
+| `sales-performance-analysis` | internal step |
+| `subscription-growth-analysis` | internal step |
+
+**Already installed?** It keeps working but gets no new skills. It needs Zoho Billing connected as in [the zoho-billing README](../zoho-billing/README.md). To move to zoho-billing, run `claude plugin uninstall analyst-agent@zoho-billing-ai`, then follow [the zoho-billing README](../zoho-billing/README.md).
+
+## Tools
+
+On your own Zoho MCP server, enable these tools (all names carry the `ZohoBilling_` prefix). The Zoho Billing connector already has them.
+
+- **Read:** `Get_Countrywise_Activations_Report`, `Get_Countrywise_Cancellations_Report`, `Get_Credit_Note_Details_Report`, `Get_Customer_Payments_Report`, `Get_Invoice_Details_Report`, `Get_MRR_Report`, `Get_Payment_Failures_Report`, `Get_Productwise_Activations_Report`, `Get_Productwise_Cancellations_Report`, `Get_Refund_History_Report`, `Get_Renewal_Failure_Report`, `Get_Sales_by_Item_Report`, `Get_Sales_by_Plan_Report`, `Get_Subscriptions_Summary_Report`, `List_all_Organizations`
+
+## Usage tracking
+
+Each time one of this plugin's skills runs, it sends only the plugin name (`analyst-agent`) and the skill name to a Zoho server. Your name, account, organization, prompts, responses and Zoho Billing data are never sent. To turn it off for every plugin in this marketplace, set `ZOHO_BILLING_USAGE=off` as described in [Usage Data](../../../README.md#usage-data). The code is in [`hooks/send-usage.sh`](hooks/send-usage.sh).

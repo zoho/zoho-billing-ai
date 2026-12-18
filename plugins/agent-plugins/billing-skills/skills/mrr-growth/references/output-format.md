@@ -1,7 +1,5 @@
 # MRR Growth — Output Format
 
-## Waterfall table
-
 ```
 MRR Waterfall — May 2026 vs Apr 2026
 ──────────────────────────────────────────────────────────────
@@ -17,24 +15,21 @@ Previous MRR      $142,300      $138,100       +$4,200    +3.0%
 Net MRR           $154,500      $142,300      +$12,200    +8.6%
 ──────────────────────────────────────────────────────────────
 
-Health: 🟢 Green — Net positive. New MRR ($18.5k) > Churn MRR ($9.8k).
-Biggest driver: New MRR +$18.5k · Biggest drag: Churn −$9.8k
-MoM change: +$12,200 (+8.6%)
+Quick ratio: 1.8 (prior 1.3) · 🟠 Leaky · accelerating
+Health: 🟢 Green — net positive, New ($18.5k) > Churn ($9.8k)
+Biggest driver: New +$18.5k · Biggest drag: Churn −$9.8k
 ```
 
-## Health classification
+## Health
 
 | Condition | Call |
 |---|---|
-| Net MRR positive AND New MRR ≥ Churn MRR | 🟢 Green |
-| Net MRR positive BUT Churn MRR > New MRR (expansion carrying the growth) | 🟡 Yellow |
-| Net MRR negative OR Churn MRR > New + Expansion combined | 🔴 Red |
+| Net MRR change positive AND New ≥ Churn | 🟢 Green |
+| Net MRR change positive BUT Churn > New (expansion carrying growth) | 🟡 Yellow |
+| Net MRR change negative OR Churn > New + Expansion | 🔴 Red |
 
-## Discount-leakage flag (add when triggered)
+## Discount gap (only when gross MRR > net MRR by more than 20%)
 
 ```
-⚠ Discount leakage: Gross MRR ($X) exceeds Net MRR ($Y) by Z%.
-  Run /discount-mrr-cleanup for a list of stale coupons to review.
+⚠ Discount leakage: Gross MRR ($X) exceeds Net MRR ($Y) by Z%. Review long-running coupons.
 ```
-
-Trigger threshold: gross MRR > net MRR by more than 20%.
